@@ -147,12 +147,11 @@ class FeedsTab:
         if not path:
             return
 
+        conn = sqlite3.connect(DB_PATH)
         try:
-            conn = sqlite3.connect(DB_PATH)
             cur = conn.cursor()
             cur.execute("SELECT DISTINCT value FROM iocs WHERE type='ip' ORDER BY value")
             ips = [row[0] for row in cur.fetchall()]
-            conn.close()
 
             with open(path, "w", encoding="utf-8") as f:
                 f.write(f"# PhantomEye IP Blocklist \u2014 {datetime.now().strftime('%Y-%m-%d %H:%M')}\n")
@@ -164,6 +163,8 @@ class FeedsTab:
             messagebox.showinfo("PhantomEye", f"Blocklist exported ({len(ips)} IPs):\n{path}")
         except Exception as e:
             messagebox.showerror("PhantomEye", f"Export failed: {e}")
+        finally:
+            conn.close()
 
     # -----------------------------------------------------------------------
 

@@ -113,8 +113,8 @@ class AlertsTab:
             self.tree.delete(item)
         if not os.path.exists(DB_PATH):
             return
+        conn = sqlite3.connect(DB_PATH)
         try:
-            conn = sqlite3.connect(DB_PATH)
             cur = conn.cursor()
             cur.execute(
                 """
@@ -124,12 +124,13 @@ class AlertsTab:
                 (ALERT_HISTORY_LIMIT,),
             )
             self._all_alerts = cur.fetchall()
-            conn.close()
             self._display_alerts(self._all_alerts)
         except Exception as e:
             from logger import log
 
             log.warning("Alert history refresh error: %s", e)
+        finally:
+            conn.close()
 
     def _display_alerts(self, alerts: list) -> None:
         for item in self.tree.get_children():
@@ -173,14 +174,15 @@ class AlertsTab:
     def _clear_alerts(self) -> None:
         if not messagebox.askyesno("PhantomEye", "Clear all alert history from database?"):
             return
+        conn = sqlite3.connect(DB_PATH)
         try:
-            conn = sqlite3.connect(DB_PATH)
             conn.execute("DELETE FROM alerts")
             conn.commit()
-            conn.close()
             self.refresh()
         except Exception as e:
             messagebox.showerror("PhantomEye", f"Could not clear alerts: {e}")
+        finally:
+            conn.close()
 
     def _export_csv(self) -> None:
         if not os.path.exists(DB_PATH):
@@ -193,15 +195,14 @@ class AlertsTab:
         )
         if not path:
             return
+        conn = sqlite3.connect(DB_PATH)
         try:
-            conn = sqlite3.connect(DB_PATH)
             cur = conn.cursor()
             cur.execute(
                 "SELECT timestamp, severity, alert_type, ioc_value, ioc_type, "
                 "source_feed, context, details FROM alerts ORDER BY id DESC"
             )
             rows = cur.fetchall()
-            conn.close()
 
             with open(path, "w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
@@ -222,6 +223,8 @@ class AlertsTab:
             messagebox.showinfo("PhantomEye", f"Exported {len(rows)} alerts to:\n{path}")
         except Exception as e:
             messagebox.showerror("PhantomEye", f"Export failed: {e}")
+        finally:
+            conn.close()
 
     def _export_html(self) -> None:
         if not os.path.exists(DB_PATH):
