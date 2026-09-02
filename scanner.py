@@ -28,6 +28,36 @@ from lookup import is_ioc_known
 from utils import is_private_ip, is_valid_domain, is_valid_ip, is_whitelisted
 
 # ---------------------------------------------------------------------------
+#   Shared helper
+# ---------------------------------------------------------------------------
+
+
+def _record_and_commit(
+    severity: str,
+    alert_type: str,
+    ioc_value: str,
+    ioc_type: str,
+    source_feed: str,
+    context: str,
+    details: str,
+    conn: sqlite3.Connection,
+) -> bool:
+    """Record an alert and commit in one call. Returns True if new alert."""
+    recorded = record_alert(
+        severity=severity,
+        alert_type=alert_type,
+        ioc_value=ioc_value,
+        ioc_type=ioc_type,
+        source_feed=source_feed,
+        context=context,
+        details=details,
+        conn=conn,
+    )
+    conn.commit()
+    return recorded
+
+
+# ---------------------------------------------------------------------------
 #   Firewall log scanner
 # ---------------------------------------------------------------------------
 
@@ -109,17 +139,10 @@ def scan_firewall_logs(callback=None) -> list[dict]:
                                     "through the firewall. Investigate immediately."
                                 )
                             context = f"Firewall log — dst — action={action} at {parts[0]} {parts[1]}"
-                            recorded = record_alert(
-                                severity=sev,
-                                alert_type=a_type,
-                                ioc_value=dst_ip,
-                                ioc_type="ip",
-                                source_feed="firewall_scan",
-                                context=context,
-                                details=detail,
-                                conn=conn,
+                            recorded = _record_and_commit(
+                                sev, a_type, dst_ip, "ip", "firewall_scan",
+                                context, detail, conn,
                             )
-                            conn.commit()
                             hit = {
                                 "ioc": dst_ip,
                                 "type": "ip",
@@ -146,17 +169,10 @@ def scan_firewall_logs(callback=None) -> list[dict]:
                                 f"Action taken by firewall: {action}."
                             )
                             context = f"Firewall log — src — action={action} at {parts[0]} {parts[1]}"
-                            recorded = record_alert(
-                                severity=sev,
-                                alert_type=a_type,
-                                ioc_value=src_ip,
-                                ioc_type="ip",
-                                source_feed="firewall_scan",
-                                context=context,
-                                details=detail,
-                                conn=conn,
+                            recorded = _record_and_commit(
+                                sev, a_type, src_ip, "ip", "firewall_scan",
+                                context, detail, conn,
                             )
-                            conn.commit()
                             hit = {
                                 "ioc": src_ip,
                                 "type": "ip",
@@ -234,17 +250,12 @@ def scan_dns_cache(callback=None) -> list[dict]:
                 continue
 
             context = "Found in Windows DNS resolver cache"
-            recorded = record_alert(
-                severity="CRITICAL",
-                alert_type="MALICIOUS DOMAIN IN DNS CACHE",
-                ioc_value=domain,
-                ioc_type="domain",
-                source_feed="dns_scan",
-                context=context,
-                details="Machine recently resolved this known malicious domain.",
-                conn=conn,
+            recorded = _record_and_commit(
+                "CRITICAL", "MALICIOUS DOMAIN IN DNS CACHE",
+                domain, "domain", "dns_scan",
+                context, "Machine recently resolved this known malicious domain.",
+                conn,
             )
-            conn.commit()
 
             hit = {"ioc": domain, "type": "domain", "context": context}
             hits.append(hit)

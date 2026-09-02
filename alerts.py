@@ -47,7 +47,7 @@ def record_alert(
     source_feed: str,
     context: str,
     details: str,
-    conn: sqlite3.Connection = None,
+    conn: sqlite3.Connection | None = None,
 ) -> bool:
     """
     Dispatch an alert: save to DB, send msg.exe notification, optionally email.
@@ -91,7 +91,9 @@ def record_alert(
 
     # --- msg.exe desktop popup to admin PC ---
     try:
-        short = f"PhantomEye [{severity}]: {alert_type} — {ioc_value}"
+        # Sanitize ioc_value: strip newlines/control chars that could break msg.exe
+        safe_ioc = ioc_value.replace("\n", "").replace("\r", "").strip()[:120]
+        short = f"PhantomEye [{severity}]: {alert_type} — {safe_ioc}"
         subprocess.run(["msg", ADMIN_PC, short], capture_output=True, timeout=5)
     except Exception as e:
         log.debug("msg.exe notification failed (non-critical): %s", e)

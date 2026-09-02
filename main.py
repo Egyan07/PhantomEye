@@ -44,13 +44,12 @@ import sys
 import traceback
 
 from alerts import record_alert
+from config import VERSION
 from database import init_database
 from feeds import load_ioc_cache, update_feeds
 from logger import log
 from lookup import format_lookup_result, lookup_ioc
 from scanner import scan_dns_cache, scan_firewall_logs
-
-VERSION = "2.1.0"
 
 
 def _print_banner() -> None:

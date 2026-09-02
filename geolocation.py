@@ -10,9 +10,10 @@ import json
 import urllib.error
 import urllib.request
 
+from config import VERSION
 from logger import log
 
-_GEO_API = "http://ip-api.com/json/{ip}?fields=status,country,city,isp,org,as"
+_GEO_API = "https://ip-api.com/json/{ip}?fields=status,country,city,isp,org,as"
 _TIMEOUT = 5
 
 
@@ -24,7 +25,7 @@ def geolocate_ip(ip: str) -> dict | None:
     """
     try:
         url = _GEO_API.format(ip=ip)
-        req = urllib.request.Request(url, headers={"User-Agent": "PhantomEye/2.1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": f"PhantomEye/{VERSION}"})
         with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         if data.get("status") != "success":

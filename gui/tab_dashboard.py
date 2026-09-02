@@ -19,7 +19,7 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox, ttk
 
-from config import DB_PATH
+from config import DB_PATH, VERSION
 from feeds import check_stale_feeds, update_feeds
 from gui.theme import (
     ACCENT,
@@ -114,7 +114,7 @@ class DashboardTab:
         self.console.tag_config("info", foreground=MUTED)
 
         self._write(
-            "PhantomEye v2.1.0 ready.\nClick 'Update Feeds' to download the latest threat intelligence.\n", "info"
+            f"PhantomEye v{VERSION} ready.\nClick 'Update Feeds' to download the latest threat intelligence.\n", "info"
         )
 
         # --- Keyboard shortcuts info ---
@@ -136,8 +136,8 @@ class DashboardTab:
         """Refresh all stat cards from the database."""
         if not os.path.exists(DB_PATH):
             return
+        conn = sqlite3.connect(DB_PATH)
         try:
-            conn = sqlite3.connect(DB_PATH)
             cur = conn.cursor()
             cur.execute("SELECT COUNT(*) FROM iocs")
             ioc_count = cur.fetchone()[0]
@@ -147,7 +147,6 @@ class DashboardTab:
             feed_count = cur.fetchone()[0]
             cur.execute("SELECT MAX(last_updated) FROM feed_status WHERE status='OK'")
             last_upd = cur.fetchone()[0] or "Never"
-            conn.close()
 
             self.stat_iocs.config(text=f"{ioc_count:,}")
             self.stat_alerts.config(text=str(alert_count))
@@ -166,6 +165,8 @@ class DashboardTab:
             from logger import log
 
             log.warning("Dashboard refresh error: %s", e)
+        finally:
+            conn.close()
 
     def write(self, msg: str, tag: str = "") -> None:
         self._write(msg, tag)

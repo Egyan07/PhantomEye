@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from config import DB_PATH, FEEDS_DIR, THREAT_FEEDS
+from config import DB_PATH, FEEDS_DIR, THREAT_FEEDS, VERSION
 from custom_feeds import load_custom_feeds
 from logger import log
 from utils import (
@@ -113,7 +113,7 @@ def download_feed(feed_name: str, feed_config: dict) -> str | None:
     url = feed_config["url"]
     filepath = os.path.join(FEEDS_DIR, f"{feed_name}.txt")
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "PhantomEye/2.1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": f"PhantomEye/{VERSION}"})
         with urllib.request.urlopen(req, timeout=30) as resp:
             content = resp.read().decode("utf-8", errors="ignore")
         with open(filepath, "w", encoding="utf-8") as f:

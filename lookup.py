@@ -106,8 +106,8 @@ def lookup_ioc(value: str, ioc_type: str = None) -> dict:
     result["found"] = True
 
     # Fetch metadata from DB only on a confirmed hit (one query)
+    conn = sqlite3.connect(DB_PATH)
     try:
-        conn = sqlite3.connect(DB_PATH)
         cur = conn.cursor()
 
         cur.execute(
@@ -151,12 +151,12 @@ def lookup_ioc(value: str, ioc_type: str = None) -> dict:
                         }
                     )
                     break
-
-        conn.close()
     except Exception as e:
         from logger import log
 
         log.debug("Could not fetch IOC metadata for %s: %s", value, e)
+    finally:
+        conn.close()
 
     # --- Geolocation enrichment for IPs ---
     if ioc_type == "ip":

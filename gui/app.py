@@ -10,6 +10,7 @@ import os
 import tkinter as tk
 from tkinter import ttk
 
+from config import VERSION
 from gui.tab_alerts import AlertsTab
 from gui.tab_dashboard import DashboardTab
 from gui.tab_email import EmailTab
@@ -27,7 +28,7 @@ class PhantomEyeApp:
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("👁  PhantomEye v2.1.0  |  Coded by Egyan  |  Red Parrot Accounting Ltd")
+        self.root.title(f"👁  PhantomEye v{VERSION}  |  Coded by Egyan  |  Red Parrot Accounting Ltd")
         self.root.geometry("1050x700")
         self.root.configure(bg=BG)
         self.root.resizable(True, True)
@@ -143,7 +144,7 @@ class PhantomEyeApp:
         bar = tk.Frame(self.root, bg=PANEL)
         bar.pack(side=tk.BOTTOM, fill=tk.X)
 
-        self._status_var = tk.StringVar(value="Ready — PhantomEye v2.1.0 | Red Parrot Accounting Ltd")
+        self._status_var = tk.StringVar(value=f"Ready — PhantomEye v{VERSION} | Red Parrot Accounting Ltd")
         tk.Label(
             bar,
             textvariable=self._status_var,
