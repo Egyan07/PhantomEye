@@ -36,6 +36,7 @@ from config import (
     EMAIL_SMTP_SERVER,
     EMAIL_TO,
 )
+from database import is_allowlisted
 from logger import log
 
 
@@ -64,6 +65,10 @@ def record_alert(
         conn = sqlite3.connect(DB_PATH)
 
     try:
+        if is_allowlisted(ioc_value, ioc_type, conn=conn):
+            log.debug("Alert suppressed (allowlisted): %s", ioc_value)
+            return False
+
         # Deduplication and insert share the same connection/transaction
         if _is_duplicate(ioc_value, conn):
             log.debug("Alert suppressed (dedupe): %s", ioc_value)

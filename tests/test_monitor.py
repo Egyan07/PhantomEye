@@ -169,6 +169,18 @@ class TestCheckConnections:
         assert len(threats) == 1
         assert threats[0]["threat"] is True
 
+    def test_skips_allowlisted_ip(self):
+        connections = [
+            {"remote_ip": "185.234.1.1", "remote_port": "443", "state": "ESTABLISHED"},
+            {"remote_ip": "5.5.5.5", "remote_port": "80", "state": "ESTABLISHED"},
+        ]
+        with (
+            patch("monitor.is_ioc_known", return_value=True),
+            patch("monitor.is_allowlisted", side_effect=lambda ip, _: ip == "185.234.1.1"),
+        ):
+            threats = check_connections(connections)
+        assert [t["remote_ip"] for t in threats] == ["5.5.5.5"]
+
     def test_preserves_connection_fields(self):
         """Returned threats should still contain all original connection fields."""
         connections = [

@@ -100,6 +100,45 @@ class TestInitDatabase:
             "source_feed",
             "context",
             "details",
+            "status",
         }
         assert expected.issubset(cols)
         conn.close()
+
+    def test_new_tables_exist(self, tmp_db):
+        with patch("database.DB_PATH", tmp_db):
+            init_database()
+        conn = sqlite3.connect(tmp_db)
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"allowlist", "scans", "activity"}.issubset(tables)
+        conn.close()
+
+    def test_migrates_old_alerts_table_with_status(self, tmp_db):
+        conn = sqlite3.connect(tmp_db)
+        conn.execute(
+            "CREATE TABLE alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT, severity TEXT, "
+            "alert_type TEXT, ioc_value TEXT, ioc_type TEXT, source_feed TEXT, context TEXT, details TEXT)"
+        )
+        conn.execute("INSERT INTO alerts (ioc_value, ioc_type) VALUES ('1.2.3.4', 'ip')")
+        conn.commit()
+        conn.close()
+        with patch("database.DB_PATH", tmp_db):
+            init_database()
+        conn = sqlite3.connect(tmp_db)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
+        assert "status" in cols
+        assert conn.execute("SELECT status FROM alerts").fetchone()[0] == "new"
+        conn.close()
+
+    def test_allowlist_helpers(self, tmp_db):
+        from database import add_allowlist, is_allowlisted, remove_allowlist
+
+        with patch("database.DB_PATH", tmp_db):
+            init_database()
+        assert is_allowlisted("1.2.3.4", "ip") is False
+        add_allowlist("1.2.3.4", "ip")
+        assert is_allowlisted("1.2.3.4", "ip") is True
+        assert is_allowlisted("1.2.3.5", "ip") is False
+        assert remove_allowlist("1.2.3.4", "ip") is True
+        assert is_allowlisted("1.2.3.4", "ip") is False
+        assert remove_allowlist("1.2.3.4", "ip") is False

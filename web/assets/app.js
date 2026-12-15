@@ -36,6 +36,7 @@
     play: '<path d="M7 5v14l12-7-7-7Z"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
     eye: '<path d="M2 12c3-4.5 6.3-6.8 10-6.8S19 7.5 22 12c-3 4.5-6.3 6.8-10 6.8S5 16.5 2 12Z"/><circle cx="12" cy="12" r="2.8"/>',
+    ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
   };
 
   const state = {
@@ -48,6 +49,7 @@
     monBusy: false,
     alertsCache: [],
     alertsSearch: "",
+    alertsStatus: "all",
     lookupAuto: null,
     lookupResult: null,
     lookupBulk: null,
@@ -285,10 +287,10 @@
 
     const navCount = $("#nav-alert-count");
     if (navCount) {
-      const count = data.alert_count || 0;
+      const count = data.open_alerts != null ? data.open_alerts : (data.alert_count || 0);
       navCount.hidden = count === 0;
       navCount.textContent = count > 99 ? "99+" : String(count);
-      navCount.title = count + " alert(s) on record";
+      navCount.title = count + " open alert(s)";
     }
   }
 
@@ -476,6 +478,22 @@
         }).join("")
       : emptyState("activity", "Quiet so far", "Scans and feed updates appear here.");
 
+    const scanKindLabel = { firewall: "Firewall", dns: "DNS cache", connections: "Connections" };
+    const scans = data.scans || [];
+    const scanRows = scans.length
+      ? scans.map(function (s) {
+          const hits = Number(s.hits || 0);
+          const summary = s.kind === "connections"
+            ? fmtNumber(s.total || 0) + " public · " + fmtNumber(hits) + " malicious"
+            : fmtNumber(hits) + " hit" + (hits === 1 ? "" : "s");
+          return (
+            '<div class="log-line ' + (hits > 0 ? "hit" : "dim") + '">' +
+            '<span class="t">' + esc(String(s.timestamp || "").slice(11, 16)) + '</span>' +
+            '<span class="m">' + esc(scanKindLabel[s.kind] || s.kind) + " scan — " + esc(summary) + "</span></div>"
+          );
+        }).join("")
+      : emptyState("activity", "No scans yet", "Run a firewall or DNS scan to start history.");
+
     const conn = data.connections;
     const connHtml = conn
       ? '<div class="lookup" style="display:flex;align-items:center;gap:12px">' +
@@ -523,8 +541,8 @@
       " <small" + (data.feeds_healthy < data.feeds_total ? ' class="warn"' : "") + ">of " + data.feeds_total +
       (data.feeds_healthy < data.feeds_total ? " · " + (data.feeds_total - data.feeds_healthy) + " stale" : "") + "</small></div></div>" +
       '<div class="stat"><div class="stat-label">Alerts on record</div><div class="stat-value">' + fmtNumber(data.alert_count) +
-      " <small" + (data.critical_24h > 0 ? ' style="color:var(--red)"' : "") + ">" + data.critical_24h + " critical 24h</small></div></div>" +
-      '<div class="stat"><div class="stat-label">Last firewall scan</div><div class="stat-value">' +
+      " <small" + (data.critical_24h > 0 ? ' style="color:var(--red)"' : "") + ">" + (data.open_alerts || 0) + " open · " + data.critical_24h + " critical 24h</small></div></div>" +
+      '<div class="stat"><div class="stat-label">Last scan</div><div class="stat-value">' +
       (data.last_scan ? esc(String(data.last_scan).slice(11, 16)) : "Not yet") +
       ' <small>' + (data.last_scan ? esc(String(data.last_scan).slice(0, 10)) : "run a scan") + "</small></div></div>" +
       "</section>" +
@@ -543,7 +561,9 @@
       '<form class="input-row" id="quick-lookup-form"><input class="input" id="quick-lookup-input" type="text" placeholder="185.234.1.1 or evil-domain.ru" autocomplete="off" spellcheck="false">' +
       '<button class="btn btn-primary btn-sm" type="submit">Check</button></form>' +
       '<div class="lookup-hint"><span><b>IP</b> geolocation included</span><span><b>URL</b> auto-stripped</span></div></div></section>' +
-      '<section class="card"><div class="card-head"><span class="card-title">Activity</span><span class="card-meta">this session</span></div>' +
+      '<section class="card"><div class="card-head"><span class="card-title">Recent scans</span><span class="card-meta">persisted</span></div>' +
+      '<div class="log">' + scanRows + "</div></section>" +
+      '<section class="card"><div class="card-head"><span class="card-title">Activity</span><span class="card-meta">persisted</span></div>' +
       '<div class="log">' + activityHtml + "</div></section>" +
       '<section class="card"><div class="card-head"><span class="card-title">Connection monitor</span><span class="card-meta">live</span></div>' + connHtml + "</section>" +
       "</div></div>"
@@ -667,6 +687,8 @@
     }
 
     const found = !!result.found;
+    const allowlisted = !!result.allowlisted;
+    const whitelisted = allowlisted || !!result.whitelisted;
     const matches = result.matches || [];
     const geo = result.geolocation;
     const kv =
@@ -681,7 +703,9 @@
     if (result.zero_feeds_warning) {
       feedNotes.push("No feeds are loaded yet. Every result shows Clean until you run Update feeds.");
     }
-    if (!found) {
+    if (allowlisted) {
+      feedNotes.push("This indicator is on your allowlist. Remove it to alert on it again.");
+    } else if (!found) {
       feedNotes.push("Absence from feeds does not guarantee safety. New or unknown threats may not yet appear in the feeds.");
     }
 
@@ -712,17 +736,81 @@
         "</div></div>"
       : "";
 
+    const verdictClass = found && !allowlisted ? "malicious" : "clean";
+    const verdictTitle = allowlisted
+      ? "Allowlisted — suppressed from alerts"
+      : found
+        ? "Malicious — found in threat database"
+        : whitelisted
+          ? "Whitelisted — known safe"
+          : "Clean — not found in any threat feed";
+    const validType = result.type === "ip" || result.type === "domain";
+    let allowAction = "";
+    if (allowlisted) {
+      allowAction =
+        '<button class="btn btn-ghost btn-sm" type="button" data-allowlist-remove="' + esc(result.value) +
+        '" data-allowlist-type="' + esc(result.type) + '">' + icon("ban", 13) + " Remove from allowlist</button>";
+    } else if (validType && !whitelisted) {
+      allowAction =
+        '<button class="btn btn-ghost btn-sm" type="button" data-allowlist-add="' + esc(result.value) +
+        '" data-allowlist-type="' + esc(result.type) + '">' + icon("ban", 13) + " Allowlist</button>";
+    }
+
     return (
       '<section class="card" id="lookup-result-card" style="margin-bottom:14px">' +
-      '<div class="verdict ' + (found ? "malicious" : "clean") + '">' +
+      '<div class="verdict ' + verdictClass + '">' +
       "<div><div class=\"verdict-label\">Verdict</div><div class=\"verdict-title\">" +
-      (found ? "Malicious — found in threat database" : "Clean — not found in any threat feed") +
+      esc(verdictTitle) +
       "</div></div>" +
       '<span class="verdict-query">' + esc(result.value) + "</span></div>" +
+      (allowAction
+        ? '<div class="section-pad" style="display:flex;justify-content:flex-end;padding-top:10px;padding-bottom:0">' + allowAction + "</div>"
+        : "") +
       kv + matchesHtml + geoHtml +
       (feedNotes.length ? '<div class="section-pad"><div class="note-box">' + feedNotes.map(esc).join("<br>") + "</div></div>" : "") +
       "</section>"
     );
+  }
+
+  function bindLookupActions() {
+    const region = $("#lookup-result");
+    if (!region) return;
+    $$("[data-allowlist-add]", region).forEach(function (b) {
+      b.addEventListener("click", async function () {
+        const value = b.getAttribute("data-allowlist-add");
+        const type = b.getAttribute("data-allowlist-type");
+        const ok = await confirmDialog({
+          title: "Allowlist " + value + "?",
+          message: "Future alerts for " + value + " will be suppressed. Existing alerts for it are marked Ignored.",
+          confirmLabel: "Allowlist",
+        });
+        if (!ok) return;
+        try {
+          await api("/api/allowlist", { method: "POST", body: { value: value, type: type } });
+          toast("Allowlisted " + value);
+          await refreshChrome();
+          doLookup(value);
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+    });
+    $$("[data-allowlist-remove]", region).forEach(function (b) {
+      b.addEventListener("click", async function () {
+        const value = b.getAttribute("data-allowlist-remove");
+        const type = b.getAttribute("data-allowlist-type");
+        try {
+          await api("/api/allowlist?value=" + encodeURIComponent(value) + "&type=" + encodeURIComponent(type), {
+            method: "DELETE",
+          });
+          toast("Removed from allowlist: " + value);
+          await refreshChrome();
+          doLookup(value);
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+    });
   }
 
   function renderBulkResultHtml(bulk) {
@@ -792,6 +880,7 @@
     });
 
     $("#bulk-btn", view).addEventListener("click", doBulkLookup);
+    if (state.lookupResult) bindLookupActions();
 
     if (prefill) {
       const input = $("#lookup-input", view);
@@ -809,6 +898,7 @@
       const result = await api("/api/lookup?value=" + encodeURIComponent(value));
       state.lookupResult = result;
       region.innerHTML = renderLookupResultHtml(result);
+      bindLookupActions();
     } catch (e) {
       region.innerHTML =
         '<section class="card"><div class="verdict error"><div><div class="verdict-label">Lookup result</div>' +
@@ -919,22 +1009,38 @@
 
   function alertRowsHtml(alerts) {
     if (!alerts.length) {
-      return '<tr><td colspan="6">' + emptyState("shield", "No alerts found", "Scan the firewall, check the DNS cache, or wait for the morning scan.") + "</td></tr>";
+      return '<tr><td colspan="7">' + emptyState("shield", "No alerts found", "Scan the firewall, check the DNS cache, or wait for the morning scan.") + "</td></tr>";
     }
+    const statuses = [
+      ["new", "New"],
+      ["resolved", "Resolved"],
+      ["ignored", "Ignored"],
+    ];
     return alerts.map(function (a) {
+      const status = a.status || "new";
+      const statusCell =
+        '<select class="input status-select" data-status-id="' + esc(a.id) + '" aria-label="Alert status">' +
+        statuses
+          .map(function (o) {
+            return '<option value="' + o[0] + '"' + (status === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+          })
+          .join("") +
+        "</select>";
       return (
         '<tr data-alert-row="1">' +
         "<td>" + severityBadge(a.severity) + "</td>" +
         '<td><span class="ioc">' + esc(a.ioc_value) + '</span><div class="cell-sub">' +
         esc(String(a.ioc_type || "").toUpperCase()) + "</div></td>" +
-        '<td><div style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(a.alert_type) + '">' +
-        esc(a.alert_type) + '</div><div class="cell-sub" style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' +
+        '<td><div style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(a.alert_type) + '">' +
+        esc(a.alert_type) + '</div><div class="cell-sub" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' +
         esc(a.context || "") + '">' + esc(a.context || "") + "</div></td>" +
         "<td>" + esc(a.source_label || feedLabel(a.source_feed)) + "</td>" +
         '<td><span class="mono" style="color:var(--text-2)">' + esc(timeAgo(a.timestamp)) + "</span></td>" +
+        "<td>" + statusCell + "</td>" +
         '<td><div class="row-actions">' +
         '<button class="mini-btn" type="button" title="Copy indicator" aria-label="Copy indicator" data-copy="' + esc(a.ioc_value) + '">' + icon("copy", 13) + "</button>" +
         '<button class="mini-btn" type="button" title="Look up indicator" aria-label="Look up indicator" data-lookup="' + esc(a.ioc_value) + '">' + icon("search", 13) + "</button>" +
+        '<button class="mini-btn" type="button" title="Allowlist indicator" aria-label="Allowlist indicator" data-allowlist-alert="' + esc(a.ioc_value) + '" data-allowlist-type="' + esc(a.ioc_type) + '">' + icon("ban", 13) + "</button>" +
         "</div></td></tr>"
       );
     }).join("");
@@ -950,23 +1056,28 @@
       '<div class="toolbar">' +
       '<div class="search-inline">' + icon("search", 13) +
       '<input id="alerts-search" type="text" placeholder="Filter alerts…" value="' + esc(searchVal) + '" aria-label="Filter alerts"></div>' +
+      '<select class="input status-filter" id="alerts-status" aria-label="Filter alerts by status">' +
+      '<option value="all">All statuses</option><option value="new">New</option>' +
+      '<option value="resolved">Resolved</option><option value="ignored">Ignored</option></select>' +
       '<button class="btn btn-ghost btn-sm" id="alerts-refresh" type="button">' + icon("refresh", 13) + " Refresh</button>" +
       '<a class="btn btn-ghost btn-sm" href="/api/alerts/export?format=csv">' + icon("download", 13) + " Export CSV</a>" +
       '<a class="btn btn-ghost btn-sm" href="/api/alerts/export?format=html">' + icon("download", 13) + " Export HTML</a>" +
       '<button class="btn btn-danger btn-sm" id="alerts-clear" type="button">' + icon("trash", 13) + " Clear all</button>" +
       '<span class="spacer"></span><span class="card-meta" id="alerts-count"></span></div>' +
       '<section class="card"><div class="table-scroll"><table><thead><tr>' +
-      "<th>Severity</th><th>Indicator</th><th>Alert</th><th>Source feed</th><th>Detected</th><th></th></tr></thead>" +
-      '<tbody id="alerts-body">' + loadingTableRow(6, "Loading alerts…") + "</tbody></table></div></section>";
+      "<th>Severity</th><th>Indicator</th><th>Alert</th><th>Source feed</th><th>Detected</th><th>Status</th><th></th></tr></thead>" +
+      '<tbody id="alerts-body">' + loadingTableRow(7, "Loading alerts…") + "</tbody></table></div></section>";
 
     const search = $("#alerts-search", view);
+    const statusFilter = $("#alerts-status", view);
+    statusFilter.value = state.alertsStatus || "all";
 
     async function loadAlerts() {
       try {
         const data = await api("/api/alerts?limit=500");
         state.alertsCache = data.alerts || [];
       } catch (e) {
-        $("#alerts-body", view).innerHTML = '<tr><td colspan="6">' + emptyState("alert", "Could not load alerts", e.message) + "</td></tr>";
+        $("#alerts-body", view).innerHTML = '<tr><td colspan="7">' + emptyState("alert", "Could not load alerts", e.message) + "</td></tr>";
         return;
       }
       filterAlerts();
@@ -975,12 +1086,13 @@
 
     function filterAlerts() {
       const q = search.value.trim().toLowerCase();
-      const list = q
-        ? state.alertsCache.filter(function (a) {
-            return [a.timestamp, a.severity, a.alert_type, a.ioc_value, a.ioc_type, a.source_feed, a.source_label, a.context, a.details]
-              .some(function (v) { return String(v || "").toLowerCase().indexOf(q) >= 0; });
-          })
-        : state.alertsCache;
+      const statusVal = state.alertsStatus || "all";
+      const list = state.alertsCache.filter(function (a) {
+        if (statusVal !== "all" && (a.status || "new") !== statusVal) return false;
+        if (!q) return true;
+        return [a.timestamp, a.severity, a.alert_type, a.ioc_value, a.ioc_type, a.source_feed, a.source_label, a.context, a.details, a.status]
+          .some(function (v) { return String(v || "").toLowerCase().indexOf(q) >= 0; });
+      });
       $("#alerts-body", view).innerHTML = alertRowsHtml(list);
       $("#alerts-count", view).textContent = "Showing " + list.length + " of " + state.alertsCache.length + " alerts";
       const clearBtn = $("#alerts-clear", view);
@@ -995,9 +1107,50 @@
       $$("[data-lookup]", view).forEach(function (b) {
         b.addEventListener("click", function () { navigate("lookup", { lookupAuto: b.getAttribute("data-lookup") }); });
       });
+      $$("[data-status-id]", view).forEach(function (sel) {
+        sel.addEventListener("change", async function () {
+          const id = Number(sel.getAttribute("data-status-id"));
+          const next = sel.value;
+          const item = state.alertsCache.find(function (a) { return a.id === id; });
+          const prev = (item && item.status) || "new";
+          try {
+            await api("/api/alerts/status", { method: "POST", body: { id: id, status: next } });
+            if (item) item.status = next;
+            toast("Alert marked " + next, "ok");
+            filterAlerts();
+            await refreshChrome();
+          } catch (e) {
+            sel.value = prev;
+            toast(e.message, "error");
+          }
+        });
+      });
+      $$("[data-allowlist-alert]", view).forEach(function (b) {
+        b.addEventListener("click", async function () {
+          const value = b.getAttribute("data-allowlist-alert");
+          const type = b.getAttribute("data-allowlist-type");
+          const ok = await confirmDialog({
+            title: "Allowlist " + value + "?",
+            message: "Future alerts for " + value + " will be suppressed. Existing alerts for it are marked Ignored.",
+            confirmLabel: "Allowlist",
+          });
+          if (!ok) return;
+          try {
+            await api("/api/allowlist", { method: "POST", body: { value: value, type: type } });
+            toast("Allowlisted " + value);
+            await loadAlerts();
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
     }
 
     search.addEventListener("input", filterAlerts);
+    statusFilter.addEventListener("change", function () {
+      state.alertsStatus = statusFilter.value;
+      filterAlerts();
+    });
     $("#alerts-refresh", view).addEventListener("click", function () {
       $("#alerts-body", view).innerHTML = loadingRow("Loading alerts…");
       loadAlerts();

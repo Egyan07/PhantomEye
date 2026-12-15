@@ -10,6 +10,7 @@ import subprocess
 
 from alerts import record_alert
 from config import DB_PATH
+from database import is_allowlisted
 from logger import log
 from lookup import is_ioc_known
 from utils import is_private_ip, is_valid_ip
@@ -78,7 +79,7 @@ def check_connections(connections: list[dict], record_alerts: bool = False) -> l
         if ip in seen:
             continue
         seen.add(ip)
-        if is_ioc_known(ip, "ip"):
+        if is_ioc_known(ip, "ip") and not is_allowlisted(ip, "ip"):
             conn["threat"] = True
             threats.append(conn)
 

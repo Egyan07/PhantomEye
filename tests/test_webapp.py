@@ -35,9 +35,6 @@ def _reset_webapp_state(webapp):
                 "finished": None,
             }
         )
-    with webapp._state_lock:
-        webapp._state.update({"last_scan": None, "connections": None})
-        webapp._activity.clear()
 
 
 @pytest.fixture
@@ -158,15 +155,24 @@ class TestPayloadHelpers:
             "total_iocs",
             "alerts",
             "alert_count",
+            "open_alerts",
             "critical_24h",
             "pulse",
             "activity",
+            "scans",
+            "last_scan",
+            "connections",
             "job",
             "version",
         ):
             assert key in data
         assert data["alert_count"] == 1
+        assert data["open_alerts"] == 1
+        assert data["scans"] == []
+        assert data["last_scan"] is None
+        assert data["connections"] is None
         assert len(data["alerts"]) == 1
+        assert data["alerts"][0]["status"] == "new"
         assert data["alerts"][0]["source_label"] == "Feodo Tracker (Botnet C2 IPs)"
         assert len(data["pulse"]) == 24
         assert data["feeds_total"] == len(webapp.THREAT_FEEDS)
@@ -244,6 +250,48 @@ class TestPayloadHelpers:
 
         status, payload = webapp.api_scan("bogus")
         assert status == 400
+
+    def test_alert_status_and_allowlist(self, env):
+        import database
+        import webapp
+
+        status, payload = webapp.api_alert_status({"id": 1, "status": "resolved"})
+        assert status == 200
+        assert payload["status"] == "resolved"
+        data = webapp._overview_payload()
+        assert data["open_alerts"] == 0
+        assert data["critical_24h"] == 0
+        assert data["alerts"][0]["status"] == "resolved"
+        assert webapp.api_alert_status({"id": 1, "status": "bogus"})[0] == 400
+        assert webapp.api_alert_status({"id": 999, "status": "new"})[0] == 404
+
+        status, payload = webapp.api_allowlist_add({"value": "1.2.3.4", "type": "ip"})
+        assert status == 200
+        assert database.is_allowlisted("1.2.3.4", "ip") is True
+        assert webapp._fetch_alerts()[0]["status"] == "ignored"
+        assert webapp.api_allowlist_add({"value": "not-an-ip", "type": "ip"})[0] == 400
+        assert webapp.api_allowlist_add({"value": "1.2.3.4", "type": "url"})[0] == 400
+
+        status, payload = webapp.api_allowlist_remove("1.2.3.4", "ip")
+        assert status == 200
+        assert payload["removed"] is True
+        assert database.is_allowlisted("1.2.3.4", "ip") is False
+
+    def test_scan_history_and_activity_persist(self, env):
+        import webapp
+
+        webapp._record_scan("firewall", 2)
+        webapp._record_scan("connections", 1, 5)
+        webapp._activity_add("Test activity", "ok")
+        data = webapp._overview_payload()
+        assert [s["kind"] for s in data["scans"]] == ["connections", "firewall"]
+        assert data["last_scan"] is not None
+        assert data["connections"] == {
+            "count": 5,
+            "threats": 1,
+            "scanned_at": data["scans"][0]["timestamp"],
+        }
+        assert any(a["message"] == "Test activity" for a in data["activity"])
 
     def test_custom_feed_validation_and_lifecycle(self, env):
         import webapp
@@ -405,6 +453,7 @@ class TestHttpServer:
         assert status == 200
         assert "attachment" in headers.get("Content-Disposition", "")
         assert b"1.2.3.4" in raw
+        assert b"Status" in raw
 
         status, headers, raw = _request(server, "GET", "/api/alerts/export?format=html")
         assert status == 200
@@ -433,6 +482,28 @@ class TestHttpServer:
 
         status, _, raw = _request(server, "GET", "/api/alerts")
         assert json.loads(raw)["alerts"] == []
+
+    def test_alert_status_and_allowlist_over_http(self, server):
+        token, _ = self._index_token(server)
+        status, _, raw = _request(
+            server, "POST", "/api/alerts/status", body={"id": 1, "status": "resolved"}, token=token
+        )
+        assert status == 200
+        assert json.loads(raw)["status"] == "resolved"
+
+        status, _, raw = _request(
+            server, "POST", "/api/allowlist", body={"value": "1.2.3.4", "type": "ip"}, token=token
+        )
+        assert status == 200
+        status, _, raw = _request(server, "GET", "/api/alerts")
+        assert json.loads(raw)["alerts"][0]["status"] == "ignored"
+
+        status, _, raw = _request(server, "DELETE", "/api/allowlist?value=1.2.3.4&type=ip", token=token)
+        assert status == 200
+        assert json.loads(raw)["removed"] is True
+
+        status, _, _ = _request(server, "POST", "/api/alerts/status", body={"id": 1, "status": "new"})
+        assert status == 403
 
     def test_invalid_json_body_rejected(self, server):
         token, _ = self._index_token(server)

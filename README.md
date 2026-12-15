@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Egyan07/PhantomEye/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Egyan07/PhantomEye/ci.yml?label=CI&logo=githubactions&logoColor=white" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-236%20passing-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-246%20passing-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-zero-brightgreen" alt="Dependencies">
   <a href="https://github.com/Egyan07/PhantomEye/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Egyan07/PhantomEye" alt="License"></a>
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <strong>8 threat feeds · local web dashboard · 236 tests · custom feeds · zero dependencies · IP geolocation</strong>
+  <strong>8 threat feeds · local web dashboard · 246 tests · custom feeds · zero dependencies · IP geolocation</strong>
 </p>
 
 <p align="center">
@@ -82,7 +82,10 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | Alert deduplication | The same indicator does not re-alert within 24 hours |
 | Desktop notifications | Non-blocking `msg.exe` toast to `ADMIN_PC` on new alerts |
 | Email notifications | Optional SMTP alerts with TLS and verified server certificates |
-| Alert history | Timestamped log with search, filter, copy, lookup, CSV export, HTML report, and clear-all |
+| Alert history | Timestamped log with search, status filter, status triage, copy, lookup, allowlist, CSV export, HTML report, and clear-all |
+| Alert triage | Mark alerts New, Resolved, or Ignored; the sidebar badge shows open alerts only |
+| Allowlist | Allowlist an indicator from an alert or lookup result to suppress future alerts; existing alerts are marked Ignored |
+| Scan history and activity | Firewall, DNS, and connection scans plus the activity feed are stored in SQLite and survive restarts |
 | Feed health | Per-feed IOC count, last update time, and Healthy / Stale / Failed / Pending state |
 | Feed update progress | Live progress bar and log while feeds download and are ingested |
 | IOC blocklist export | Export all malicious IPs as a firewall-ready text file |
@@ -95,7 +98,7 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | Local web dashboard | Python stdlib HTTP server + vanilla HTML/CSS/JS, self-hosted fonts, no npm or build step |
 | One-click launcher | The installer creates a launcher plus Desktop and Start Menu shortcuts |
 | Single instance | Opening the dashboard again reuses the running server instead of starting a second one |
-| 236 unit tests | Covers utils, feeds, lookup, alerts, database, scanners, geolocation, reports, monitor, custom feeds, security, CLI, and web app |
+| 246 unit tests | Covers utils, feeds, lookup, alerts, database, scanners, geolocation, reports, monitor, custom feeds, security, CLI, and web app |
 | Zero runtime dependencies | Runs entirely on the Python standard library |
 | Health check CLI | `python main.py --check` validates config, database connectivity, and feed freshness |
 | Cross-platform CI | Tests on Ubuntu (Python 3.10–3.13) and Windows (Python 3.12), plus Ruff lint/format |

@@ -159,6 +159,17 @@ class TestLookupIOC:
             result = lookup_ioc("safe.com")
             assert result["type"] == "domain"
 
+    def test_allowlisted_ip_flag(self):
+        with (
+            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("lookup.feeds_loaded", return_value=1000),
+            patch("lookup.get_last_feed_time", return_value="2024-01-01"),
+            patch("lookup.is_allowlisted", return_value=True),
+        ):
+            result = lookup_ioc("1.2.3.4")
+            assert result["allowlisted"] is True
+            assert result["whitelisted"] is True
+
 
 # ---------------------------------------------------------------------------
 #   format_lookup_result
@@ -226,3 +237,19 @@ class TestFormatLookupResult:
         }
         text = format_lookup_result(result)
         assert "WARNING" in text or "No feeds" in text
+
+    def test_allowlisted_result_shows_allowlisted(self):
+        result = {
+            "found": True,
+            "value": "185.234.1.1",
+            "type": "ip",
+            "matches": [],
+            "allowlisted": True,
+            "whitelisted": True,
+            "total_iocs": 1000,
+            "feeds_last_updated": "2024-01-01",
+            "zero_feeds_warning": False,
+            "error": None,
+        }
+        text = format_lookup_result(result)
+        assert "ALLOWLISTED" in text

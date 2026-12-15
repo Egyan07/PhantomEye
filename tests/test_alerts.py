@@ -162,3 +162,22 @@ class TestRecordAlert:
                 conn=conn,
             )
         assert result is True
+
+    def test_allowlisted_alert_suppressed(self):
+        conn = _make_alerts_table()
+        conn.execute("CREATE TABLE allowlist (value TEXT, ioc_type TEXT, added_at TEXT, PRIMARY KEY (value, ioc_type))")
+        conn.execute("INSERT INTO allowlist VALUES ('1.2.3.4', 'ip', '2026-01-01 00:00:00')")
+        conn.commit()
+        with patch("subprocess.run"), patch("alerts.DB_PATH", ":memory:"):
+            result = record_alert(
+                "CRITICAL",
+                "TEST ALERT",
+                "1.2.3.4",
+                "ip",
+                "test_feed",
+                "",
+                "",
+                conn=conn,
+            )
+        assert result is False
+        assert conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == 0

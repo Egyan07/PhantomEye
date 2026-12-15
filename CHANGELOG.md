@@ -2,6 +2,18 @@
 
 All notable changes to PhantomEye are documented here.
 
+## Unreleased
+
+### Alert triage and persistence
+
+- Alerts now carry a status (`new`, `resolved`, `ignored`) with a status selector, status filter, and an open-alert count in the sidebar
+- Added an allowlist managed from alerts and lookup results: allowlisted indicators are suppressed from new alerts and connection matches, and existing alerts for them are marked `ignored`
+- Lookup reports allowlisted indicators and exposes Allowlist / Remove from allowlist actions
+- Firewall, DNS, and connection scans are saved in the `scans` table and shown in a new Recent scans card
+- Activity feed is persisted in the `activity` table instead of memory
+- Existing databases are migrated automatically to add `alerts.status` plus the `allowlist`, `scans`, and `activity` tables
+- CSV export includes a Status column
+
 ## v2.2.0
 
 ### New local web dashboard

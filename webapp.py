@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from config import ALERT_HISTORY_LIMIT, DB_PATH, THREAT_FEEDS, VERSION, WEB_PORT
 from custom_feeds import add_custom_feed, load_custom_feeds, remove_custom_feed
-from database import init_database
+from database import add_allowlist, init_database, remove_allowlist
 from feeds import (
     check_stale_feeds,
     feeds_loaded,
@@ -34,6 +34,7 @@ from lookup import lookup_ioc
 from monitor import check_connections, get_active_connections
 from reports import _build_html
 from scanner import analyse_email_headers, scan_dns_cache, scan_firewall_logs
+from utils import is_valid_domain, is_valid_ip
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 TOKEN = secrets.token_urlsafe(24)
@@ -51,10 +52,7 @@ _job: dict = {
     "finished": None,
 }
 
-_state_lock = threading.Lock()
-_state: dict = {"last_scan": None, "connections": None}
-_activity: list[dict] = []
-_ACTIVITY_LIMIT = 200
+VALID_ALERT_STATUSES = ("new", "resolved", "ignored")
 
 
 # ---------------------------------------------------------------------------
@@ -67,16 +65,68 @@ def _now() -> str:
 
 
 def _activity_add(message: str, level: str = "dim") -> None:
-    now = datetime.now()
-    entry = {
-        "ts": now.strftime("%H:%M:%S"),
-        "iso": now.strftime("%Y-%m-%d %H:%M:%S"),
-        "message": message,
-        "level": level,
-    }
-    with _state_lock:
-        _activity.append(entry)
-        del _activity[:-_ACTIVITY_LIMIT]
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            conn.execute(
+                "INSERT INTO activity (timestamp, message, level) VALUES (?, ?, ?)",
+                (_now(), message, level),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        log.warning("Could not save activity: %s", e)
+
+
+def _record_scan(kind: str, hits: int, total: int | None = None) -> str:
+    timestamp = _now()
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            conn.execute(
+                "INSERT INTO scans (timestamp, kind, hits, total) VALUES (?, ?, ?, ?)",
+                (timestamp, kind, int(hits), total),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        log.warning("Could not save scan history: %s", e)
+    return timestamp
+
+
+def _recent_scans(limit: int = 5) -> list[dict]:
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            rows = conn.execute(
+                "SELECT id, timestamp, kind, hits, total FROM scans ORDER BY id DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        log.warning("Scan history query failed: %s", e)
+        return []
+    return [{"id": r[0], "timestamp": r[1], "kind": r[2], "hits": r[3] or 0, "total": r[4]} for r in rows]
+
+
+def _latest_connection_scan() -> dict | None:
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            row = conn.execute(
+                "SELECT timestamp, hits, total FROM scans WHERE kind = 'connections' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        log.warning("Connection scan query failed: %s", e)
+        return None
+    if not row:
+        return None
+    return {"count": row[2] or 0, "threats": row[1] or 0, "scanned_at": row[0]}
 
 
 def _job_add_message(message: str, level: str = "dim") -> None:
@@ -216,14 +266,16 @@ def _feeds_payload() -> dict:
 
 def _alert_dict(row: tuple) -> dict:
     return {
-        "timestamp": row[0],
-        "severity": row[1],
-        "alert_type": row[2],
-        "ioc_value": row[3],
-        "ioc_type": row[4],
-        "source_feed": row[5],
-        "context": row[6],
-        "details": row[7],
+        "id": row[0],
+        "timestamp": row[1],
+        "severity": row[2],
+        "alert_type": row[3],
+        "ioc_value": row[4],
+        "ioc_type": row[5],
+        "source_feed": row[6],
+        "context": row[7],
+        "details": row[8],
+        "status": row[9],
     }
 
 
@@ -231,7 +283,10 @@ def _fetch_alerts(limit: int | None = None, query: str = "") -> list[dict]:
     conn = sqlite3.connect(DB_PATH)
     try:
         cur = conn.cursor()
-        sql = "SELECT timestamp, severity, alert_type, ioc_value, ioc_type, source_feed, context, details FROM alerts"
+        sql = (
+            "SELECT id, timestamp, severity, alert_type, ioc_value, ioc_type, source_feed, context, details, status "
+            "FROM alerts"
+        )
         params: list = []
         if query:
             like = f"%{query}%"
@@ -256,29 +311,56 @@ def _overview_payload() -> dict:
     conn = sqlite3.connect(DB_PATH)
     alerts: list[dict] = []
     alert_count = 0
+    open_alerts = 0
     critical_24h = 0
-    alerts_24h: list[str] = []
+    alerts_24h: list[dict] = []
+    activity: list[dict] = []
+    events: list[dict] = []
     try:
         cur = conn.cursor()
         cur.execute("SELECT COUNT(*) FROM alerts")
         alert_count = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM alerts WHERE status = 'new'")
+        open_alerts = cur.fetchone()[0]
         cutoff = (datetime.now() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
         cur.execute(
-            "SELECT COUNT(*) FROM alerts WHERE severity='CRITICAL' AND timestamp >= ?",
+            "SELECT COUNT(*) FROM alerts WHERE status = 'new' AND severity = 'CRITICAL' AND timestamp >= ?",
             (cutoff,),
         )
         critical_24h = cur.fetchone()[0]
         cur.execute(
-            "SELECT timestamp, severity, alert_type, ioc_value, ioc_type, source_feed, context, details "
+            "SELECT id, timestamp, severity, alert_type, ioc_value, ioc_type, source_feed, context, details, status "
             "FROM alerts ORDER BY id DESC LIMIT 5"
         )
         alerts = [_alert_dict(r) for r in cur.fetchall()]
         cur.execute(
-            "SELECT timestamp, severity FROM alerts WHERE timestamp >= ? ORDER BY timestamp",
+            "SELECT timestamp, severity FROM alerts WHERE timestamp >= ? AND status != 'ignored' ORDER BY timestamp",
             (cutoff,),
         )
-        rows_24h = cur.fetchall()
-        alerts_24h = [{"timestamp": r[0], "severity": r[1]} for r in rows_24h]
+        alerts_24h = [{"timestamp": r[0], "severity": r[1]} for r in cur.fetchall()]
+        cur.execute(
+            "SELECT timestamp, message, level FROM activity WHERE timestamp >= ? ORDER BY id",
+            (cutoff,),
+        )
+        events = [
+            {
+                "ts": r[0][11:19] if r[0] else "",
+                "iso": r[0] or "",
+                "message": r[1],
+                "level": r[2] or "dim",
+            }
+            for r in cur.fetchall()
+        ]
+        cur.execute("SELECT timestamp, message, level FROM activity ORDER BY id DESC LIMIT 12")
+        activity = [
+            {
+                "ts": r[0][11:19] if r[0] else "",
+                "iso": r[0] or "",
+                "message": r[1],
+                "level": r[2] or "dim",
+            }
+            for r in reversed(cur.fetchall())
+        ]
     finally:
         conn.close()
 
@@ -297,9 +379,6 @@ def _overview_payload() -> dict:
         idx = int((ts - start).total_seconds() // 3600)
         if 0 <= idx < 24:
             buckets[idx] += 2
-    with _state_lock:
-        events = list(_activity)
-        state = dict(_state)
     for item in events:
         try:
             ts = datetime.strptime(item.get("iso", ""), "%Y-%m-%d %H:%M:%S")
@@ -310,6 +389,8 @@ def _overview_payload() -> dict:
             if 0 <= idx < 24:
                 buckets[idx] += 1
 
+    scans = _recent_scans(5)
+    last_scan = scans[0]["timestamp"] if scans else None
     return {
         "feeds": feeds["feeds"],
         "feeds_healthy": feeds["healthy"],
@@ -318,12 +399,14 @@ def _overview_payload() -> dict:
         "last_feed_time": feeds["last_feed_time"],
         "alerts": alerts,
         "alert_count": alert_count,
+        "open_alerts": open_alerts,
         "critical_24h": critical_24h,
         "alerts_24h": alerts_24h,
         "pulse": buckets,
-        "activity": list(reversed(events[-12:])),
-        "last_scan": state.get("last_scan"),
-        "connections": state.get("connections"),
+        "activity": activity,
+        "scans": scans,
+        "last_scan": last_scan,
+        "connections": _latest_connection_scan(),
         "job": _job_snapshot(),
         "version": VERSION,
     }
@@ -340,10 +423,66 @@ def api_lookup(query: dict) -> tuple[int, dict]:
         result = lookup_ioc(value)
     except Exception as e:
         return 500, {"error": str(e)}
+    result.setdefault("allowlisted", False)
+    result.setdefault("whitelisted", result.get("allowlisted", False))
     labels = _feed_labels()
     for match in result.get("matches", []):
         match["source_label"] = labels.get(match.get("source", ""), match.get("source", ""))
     return 200, result
+
+
+def _validate_indicator(value, ioc_type) -> tuple[str, str] | None:
+    value = str(value or "").strip().lower()
+    ioc_type = str(ioc_type or "").strip().lower()
+    if ioc_type not in ("ip", "domain"):
+        return None
+    if ioc_type == "ip" and not is_valid_ip(value):
+        return None
+    if ioc_type == "domain" and not is_valid_domain(value):
+        return None
+    return value, ioc_type
+
+
+def api_alert_status(body: dict) -> tuple[int, dict]:
+    try:
+        alert_id = int(body.get("id"))
+    except (TypeError, ValueError):
+        return 400, {"error": "Alert id is required."}
+    status = str(body.get("status") or "").strip().lower()
+    if status not in VALID_ALERT_STATUSES:
+        return 400, {"error": f"status must be one of: {', '.join(VALID_ALERT_STATUSES)}"}
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        row = conn.execute("SELECT ioc_value FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+        if not row:
+            return 404, {"error": "Alert not found."}
+        conn.execute("UPDATE alerts SET status = ? WHERE id = ?", (status, alert_id))
+        conn.commit()
+    finally:
+        conn.close()
+    _activity_add(f"Alert marked {status}: {row[0]}", "dim")
+    return 200, {"ok": True, "id": alert_id, "status": status}
+
+
+def api_allowlist_add(body: dict) -> tuple[int, dict]:
+    parsed = _validate_indicator(body.get("value"), body.get("type") or body.get("ioc_type"))
+    if not parsed:
+        return 400, {"error": "Enter a valid IP address or domain with type ip or domain."}
+    value, ioc_type = parsed
+    add_allowlist(value, ioc_type)
+    _activity_add(f"Allowlisted {ioc_type}: {value}", "ok")
+    return 200, {"ok": True, "value": value, "type": ioc_type}
+
+
+def api_allowlist_remove(value, ioc_type) -> tuple[int, dict]:
+    parsed = _validate_indicator(value, ioc_type)
+    if not parsed:
+        return 400, {"error": "Enter a valid IP address or domain with type ip or domain."}
+    value, ioc_type = parsed
+    removed = remove_allowlist(value, ioc_type)
+    if removed:
+        _activity_add(f"Removed from allowlist: {value}", "dim")
+    return 200, {"ok": True, "removed": removed, "value": value, "type": ioc_type}
 
 
 def api_lookup_bulk(body: dict) -> tuple[int, dict]:
@@ -390,8 +529,7 @@ def api_scan(kind: str) -> tuple[int, dict]:
         def work(emit, set_progress):
             emit("Scanning Windows Firewall log…", "dim")
             hits = scan_firewall_logs(callback=lambda m: emit(m, "hit" if "[HIT]" in m else "dim"))
-            with _state_lock:
-                _state["last_scan"] = _now()
+            _record_scan("firewall", len(hits))
             return {"kind": "firewall", "hits": len(hits)}
 
     elif kind == "dns":
@@ -399,8 +537,7 @@ def api_scan(kind: str) -> tuple[int, dict]:
         def work(emit, set_progress):
             emit("Scanning DNS cache…", "dim")
             hits = scan_dns_cache(callback=lambda m: emit(m, "hit" if "[HIT]" in m else "dim"))
-            with _state_lock:
-                _state["last_scan"] = _now()
+            _record_scan("dns", len(hits))
             return {"kind": "dns", "hits": len(hits)}
 
     else:
@@ -442,13 +579,7 @@ def api_connections_scan() -> tuple[int, dict]:
     threat_ips = {t["remote_ip"] for t in threats}
     for c in connections:
         c["threat"] = c["remote_ip"] in threat_ips
-    scanned_at = _now()
-    with _state_lock:
-        _state["connections"] = {
-            "count": len(connections),
-            "threats": len(threats),
-            "scanned_at": scanned_at,
-        }
+    scanned_at = _record_scan("connections", len(threats), len(connections))
     _activity_add(
         f"Connection scan: {len(connections)} public, {len(threats)} malicious",
         "hit" if threats else "dim",
@@ -493,7 +624,17 @@ def render_csv() -> str:
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(
-        ["Timestamp", "Severity", "Alert Type", "IOC Value", "IOC Type", "Source Feed", "Context", "Details"]
+        [
+            "Timestamp",
+            "Severity",
+            "Alert Type",
+            "IOC Value",
+            "IOC Type",
+            "Source Feed",
+            "Context",
+            "Details",
+            "Status",
+        ]
     )
     for a in reversed(alerts):
         writer.writerow(
@@ -506,6 +647,7 @@ def render_csv() -> str:
                 a["source_feed"],
                 a["context"],
                 a["details"],
+                a["status"],
             ]
         )
     return out.getvalue()
@@ -743,6 +885,12 @@ class PhantomHandler(BaseHTTPRequestHandler):
             elif path == "/api/connections/scan":
                 status, payload = api_connections_scan()
                 self._json(status, payload)
+            elif path == "/api/alerts/status":
+                status, payload = api_alert_status(body)
+                self._json(status, payload)
+            elif path == "/api/allowlist":
+                status, payload = api_allowlist_add(body)
+                self._json(status, payload)
             else:
                 self._json(404, {"error": "Not found"})
         except Exception as e:
@@ -774,6 +922,11 @@ class PhantomHandler(BaseHTTPRequestHandler):
             elif path == "/api/feeds/custom":
                 key = (query.get("key") or [""])[0]
                 status, payload = api_remove_custom_feed(key)
+                self._json(status, payload)
+            elif path == "/api/allowlist":
+                value = (query.get("value") or [""])[0]
+                ioc_type = (query.get("type") or query.get("ioc_type") or [""])[0]
+                status, payload = api_allowlist_remove(value, ioc_type)
                 self._json(status, payload)
             else:
                 self._json(404, {"error": "Not found"})

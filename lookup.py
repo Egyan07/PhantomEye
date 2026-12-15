@@ -14,6 +14,7 @@
 import sqlite3
 
 from config import DB_PATH
+from database import is_allowlisted
 from feeds import feeds_loaded, get_ioc_cache, get_last_feed_time
 from utils import is_valid_domain, is_valid_ip, is_whitelisted
 
@@ -113,6 +114,7 @@ def lookup_ioc(value: str, ioc_type: str = None) -> dict:
         }
 
     total_iocs = feeds_loaded()
+    allowlisted = is_allowlisted(value, ioc_type)
     result = {
         "found": False,
         "value": value,
@@ -121,6 +123,8 @@ def lookup_ioc(value: str, ioc_type: str = None) -> dict:
         "total_iocs": total_iocs,
         "feeds_last_updated": get_last_feed_time(),
         "zero_feeds_warning": total_iocs == 0,
+        "allowlisted": allowlisted,
+        "whitelisted": allowlisted or is_whitelisted(value, ioc_type),
         "error": None,
     }
 
@@ -210,7 +214,11 @@ def format_lookup_result(result: dict) -> str:
     lines.append("-" * 55)
 
     if result["found"]:
-        lines.append("  VERDICT   : MALICIOUS — FOUND IN THREAT DATABASE")
+        if result.get("allowlisted"):
+            lines.append("  VERDICT   : ALLOWLISTED — Suppressed from alerts")
+            lines.append("  Note      : Still in threat feeds; remove from allowlist to alert again.")
+        else:
+            lines.append("  VERDICT   : MALICIOUS — FOUND IN THREAT DATABASE")
         lines.append("")
         for i, match in enumerate(result["matches"], 1):
             lines.append(f"  Match #{i}:")
@@ -231,7 +239,7 @@ def format_lookup_result(result: dict) -> str:
             lines.append(f"  Org         : {geo['org']}")
             lines.append(f"  AS          : {geo['as_number']}")
     else:
-        if is_whitelisted(result["value"], result["type"]):
+        if result.get("allowlisted") or result.get("whitelisted") or is_whitelisted(result["value"], result["type"]):
             lines.append("  VERDICT   : WHITELISTED — Known safe")
         else:
             lines.append("  VERDICT   : CLEAN — Not found in any threat feed")
