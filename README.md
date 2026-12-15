@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-zero-brightgreen" alt="Dependencies">
   <a href="https://github.com/Egyan07/PhantomEye/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Egyan07/PhantomEye" alt="License"></a>
-  <a href="https://github.com/Egyan07/PhantomEye/releases/latest"><img src="https://img.shields.io/github/v/release/Egyan07/PhantomEye?label=latest&color=blue" alt="Latest release"></a>
+  <a href="https://github.com/Egyan07/PhantomEye/releases/latest"><img src="https://img.shields.io/badge/version-2.2.0-blue" alt="Version 2.2.0"></a>
 </p>
 
 <p align="center">
@@ -48,17 +48,11 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 
 ## Screenshots
 
-| Overview | IP / Domain Lookup |
-|:-:|:-:|
-| ![Overview](screenshots/Dashboard.png) | ![IP Domain Lookup](screenshots/IP-Domain%20Lookup.png) |
+![Overview](screenshots/Dashboard.png)
 
-| Email Header Analyser | Alert History |
+| IP / Domain Lookup | Alert History |
 |:-:|:-:|
-| ![Email Header Analyzer](screenshots/Email%20Header%20Analyzer.png) | ![Alert History](screenshots/Alert%20History.png) |
-
-| Feed Status | Connection Monitor |
-|:-:|:-:|
-| ![Feed Status](screenshots/Feed%20Status.png) | ![Connection Monitor](screenshots/Connection%20Monitor.png) |
+| ![IP Domain Lookup](screenshots/IP-Domain%20Lookup.png) | ![Alert History](screenshots/Alert%20History.png) |
 
 ---
 
