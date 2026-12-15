@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_security.py — PhantomEye
-#   Red Parrot Accounting Ltd
 #
 #   Input-validation security tests: path traversal, injection attempts,
 #   oversized input, and email header injection.

@@ -1,23 +1,21 @@
 @echo off
 :: =============================================================================
-::  PhantomEye v2.1.0 — Installer
-::  Red Parrot Accounting Ltd
+::  PhantomEye v2.2.0 — Installer
 ::
 ::  What this does:
 ::    1. Checks Python is installed
-::    2. Creates log, feeds, and gui directories
-::    3. Copies all modules to permanent location
-::    4. Downloads threat feeds
+::    2. Creates log and feeds directories
+::    3. Copies all modules and the web UI to permanent location
+::    4. Creates a launcher plus desktop and Start Menu shortcuts
 ::    5. Creates scheduled tasks (runs as current user, NOT SYSTEM)
-::    6. Launches the GUI
+::    6. Downloads threat feeds and launches the dashboard
 :: =============================================================================
 
-title PhantomEye v2.1.0 — Installer
+title PhantomEye v2.2.0 — Installer
 
 echo.
 echo  ============================================================
-echo   PhantomEye v2.1.0 — Threat Intelligence Platform
-echo   Red Parrot Accounting Ltd
+echo   PhantomEye v2.2.0 — Threat Intelligence Platform
 echo  ============================================================
 echo.
 
@@ -27,7 +25,7 @@ if %errorlevel% neq 0 (
     pause & exit /b 1
 )
 
-echo  [1/5] Checking Python...
+echo  [1/6] Checking Python...
 python --version >nul 2>&1
 if %errorlevel% neq 0 (
     echo  [ERROR] Python not found. Download from https://www.python.org/downloads/
@@ -38,41 +36,57 @@ python --version
 echo  Python OK.
 echo.
 
-echo  [2/5] PhantomEye uses only Python built-in libraries. No pip required.
+echo  [2/6] PhantomEye uses only Python built-in libraries. No pip required.
 echo.
 
-echo  [3/5] Creating directories...
+echo  [3/6] Creating directories...
 if not exist "C:\SecurityLogs\PhantomEye\feeds"  mkdir "C:\SecurityLogs\PhantomEye\feeds"
-if not exist "C:\SecurityLogs\PhantomEye\gui"    mkdir "C:\SecurityLogs\PhantomEye\gui"
-if not exist "C:\SecurityLogs\PhantomEye\assets" mkdir "C:\SecurityLogs\PhantomEye\assets"
 echo  Directories ready.
 echo.
 
-echo  [4/5] Copying PhantomEye modules...
-for %%f in (main.py config.py logger.py database.py utils.py feeds.py lookup.py alerts.py scanner.py geolocation.py reports.py monitor.py custom_feeds.py) do (
+echo  [4/6] Copying PhantomEye modules...
+for %%f in (main.py webapp.py config.py logger.py database.py utils.py feeds.py lookup.py alerts.py scanner.py geolocation.py reports.py monitor.py custom_feeds.py) do (
     copy /Y "%~dp0%%f" "C:\SecurityLogs\PhantomEye\%%f" >nul
     if %errorlevel% neq 0 (
         echo  [ERROR] Could not copy %%f
         pause & exit /b 1
     )
 )
-:: Copy gui package
-copy /Y "%~dp0gui\__init__.py"      "C:\SecurityLogs\PhantomEye\gui\__init__.py"      >nul
-copy /Y "%~dp0gui\app.py"           "C:\SecurityLogs\PhantomEye\gui\app.py"           >nul
-copy /Y "%~dp0gui\theme.py"         "C:\SecurityLogs\PhantomEye\gui\theme.py"         >nul
-copy /Y "%~dp0gui\tab_dashboard.py" "C:\SecurityLogs\PhantomEye\gui\tab_dashboard.py" >nul
-copy /Y "%~dp0gui\tab_lookup.py"    "C:\SecurityLogs\PhantomEye\gui\tab_lookup.py"    >nul
-copy /Y "%~dp0gui\tab_email.py"     "C:\SecurityLogs\PhantomEye\gui\tab_email.py"     >nul
-copy /Y "%~dp0gui\tab_alerts.py"    "C:\SecurityLogs\PhantomEye\gui\tab_alerts.py"    >nul
-copy /Y "%~dp0gui\tab_feeds.py"     "C:\SecurityLogs\PhantomEye\gui\tab_feeds.py"     >nul
-copy /Y "%~dp0gui\tab_monitor.py"  "C:\SecurityLogs\PhantomEye\gui\tab_monitor.py"  >nul
-copy /Y "%~dp0gui\tooltip.py"      "C:\SecurityLogs\PhantomEye\gui\tooltip.py"      >nul
-:: Copy assets
-copy /Y "%~dp0assets\header.png"   "C:\SecurityLogs\PhantomEye\assets\header.png"   >nul
+:: Copy web UI (HTML, CSS, JS, fonts, favicon)
+if exist "%~dp0web" (
+    xcopy /E /I /Y "%~dp0web" "C:\SecurityLogs\PhantomEye\web" >nul
+    if %errorlevel% neq 0 (
+        echo  [ERROR] Could not copy web UI files
+        pause & exit /b 1
+    )
+) else (
+    echo  [ERROR] web folder not found next to this installer
+    pause & exit /b 1
+)
 echo  All modules copied.
 echo.
 
-echo  [5/5] Creating scheduled tasks (running as %USERNAME%, not SYSTEM)...
+:: Create the launcher in the install folder (not shipped in the repo)
+> "C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat" echo @echo off
+>> "C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat" echo title PhantomEye - Local threat watch
+>> "C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat" echo cd /d "%%~dp0"
+>> "C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat" echo echo Starting PhantomEye...
+>> "C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat" echo echo The dashboard will open in your browser.
+>> "C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat" echo echo Close this window to stop PhantomEye.
+>> "C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat" echo python main.py --gui
+>> "C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat" echo pause
+
+echo  [5/6] Creating shortcuts and scheduled tasks (running as %USERNAME%, not SYSTEM)...
+
+:: Desktop and Start Menu shortcuts to the launcher
+powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%USERPROFILE%\Desktop\PhantomEye.lnk'); $s.TargetPath = 'C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat'; $s.WorkingDirectory = 'C:\SecurityLogs\PhantomEye'; $s.IconLocation = '%SystemRoot%\System32\imageres.dll,109'; $s.Description = 'Open the PhantomEye threat dashboard'; $s.Save(); $m = $ws.CreateShortcut('%APPDATA%\Microsoft\Windows\Start Menu\Programs\PhantomEye.lnk'); $m.TargetPath = 'C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat'; $m.WorkingDirectory = 'C:\SecurityLogs\PhantomEye'; $m.IconLocation = '%SystemRoot%\System32\imageres.dll,109'; $m.Description = 'Open the PhantomEye threat dashboard'; $m.Save()" >nul 2>&1
+if %errorlevel% equ 0 (
+    echo  Shortcuts created: Desktop and Start Menu
+) else (
+    echo  [WARNING] Could not create shortcuts. Use Start_PhantomEye.bat to open PhantomEye.
+)
+
+echo  Creating scheduled tasks...
 schtasks /delete /tn "PhantomEye Feed Update"  /f >nul 2>&1
 schtasks /delete /tn "PhantomEye Morning Scan" /f >nul 2>&1
 
@@ -102,7 +116,7 @@ if %errorlevel% equ 0 (
 echo.
 
 echo  ============================================================
-echo   Downloading threat feeds (requires internet, 1-2 minutes)...
+echo   [6/6] Downloading threat feeds (requires internet, 1-2 minutes)...
 echo  ============================================================
 echo.
 python "C:\SecurityLogs\PhantomEye\main.py" --update-feeds
@@ -110,15 +124,15 @@ echo.
 
 echo  ============================================================
 echo   INSTALLATION COMPLETE
-echo   Red Parrot Accounting Ltd
 echo  ============================================================
 echo.
-echo   Launching PhantomEye GUI...
+echo   Launching PhantomEye web dashboard...
 echo.
-start "" python "C:\SecurityLogs\PhantomEye\main.py" --gui
+start "" "C:\SecurityLogs\PhantomEye\Start_PhantomEye.bat"
 echo.
 echo   To open PhantomEye at any time:
-echo     python C:\SecurityLogs\PhantomEye\main.py --gui
+echo     Double-click the PhantomEye shortcut on your Desktop
+echo     or run Start_PhantomEye.bat in C:\SecurityLogs\PhantomEye
 echo.
 echo   IMPORTANT — Email alerts (optional):
 echo   If you enable EMAIL_ENABLED = True in config.py, set your password

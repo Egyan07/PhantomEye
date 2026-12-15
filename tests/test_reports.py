@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_reports.py — PhantomEye v1.3
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for reports.py — HTML report generation.
 #   Uses tmp_path fixtures so no persistent files are written.

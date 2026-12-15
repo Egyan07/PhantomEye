@@ -1,6 +1,5 @@
 # =============================================================================
 #   database.py — PhantomEye v1.2.1
-#   Red Parrot Accounting Ltd
 #
 #   Database initialisation.
 #
@@ -65,11 +64,29 @@ def init_database() -> None:
             )
         """)
 
+        # IOC sources — one row per (type, value, feed) so multi-feed matches are kept
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS ioc_sources (
+                type   TEXT NOT NULL,
+                value  TEXT NOT NULL,
+                source TEXT NOT NULL,
+                PRIMARY KEY (type, value, source)
+            )
+        """)
+
+        # Migration: seed ioc_sources from the legacy iocs.source column
+        cur.execute("""
+            INSERT OR IGNORE INTO ioc_sources (type, value, source)
+            SELECT type, value, source FROM iocs
+            WHERE source IS NOT NULL AND source != ''
+        """)
+
         # Indexes for frequently-queried columns
         cur.execute("CREATE INDEX IF NOT EXISTS idx_iocs_value ON iocs(value)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_iocs_type_value ON iocs(type, value)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_alerts_ioc_value ON alerts(ioc_value)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_alerts_timestamp ON alerts(timestamp)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_alerts_dedupe ON alerts(ioc_value, timestamp)")
 
         conn.commit()
     finally:

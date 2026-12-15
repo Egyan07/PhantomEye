@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_main.py — PhantomEye v2.0
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for main.py — CLI argument parsing, version, and banner output.
 #   Run with: pytest tests/test_main.py -v

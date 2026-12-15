@@ -1,6 +1,5 @@
 # =============================================================================
 #   alerts.py — PhantomEye v1.2.1
-#   Red Parrot Accounting Ltd
 #
 #   Central alert dispatcher.
 #
@@ -22,6 +21,7 @@ import smtplib
 import sqlite3
 import ssl
 import subprocess
+import threading
 from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -89,14 +89,8 @@ def record_alert(
         if _own_conn:
             conn.close()
 
-    # --- msg.exe desktop popup to admin PC ---
-    try:
-        # Sanitize ioc_value: strip newlines/control chars that could break msg.exe
-        safe_ioc = ioc_value.replace("\n", "").replace("\r", "").strip()[:120]
-        short = f"PhantomEye [{severity}]: {alert_type} — {safe_ioc}"
-        subprocess.run(["msg", ADMIN_PC, short], capture_output=True, timeout=5)
-    except Exception as e:
-        log.debug("msg.exe notification failed (non-critical): %s", e)
+    # --- msg.exe desktop popup to admin PC (async so scans never block) ---
+    threading.Thread(target=_notify_desktop, args=(severity, alert_type, ioc_value), daemon=True).start()
 
     # --- Email ---
     if EMAIL_ENABLED:
@@ -111,6 +105,19 @@ def record_alert(
 # ---------------------------------------------------------------------------
 #   Private helpers
 # ---------------------------------------------------------------------------
+
+
+def _notify_desktop(severity: str, alert_type: str, ioc_value: str) -> None:
+    """Send a msg.exe popup to ADMIN_PC. Failures are logged, never raised."""
+    if not ADMIN_PC:
+        return
+    try:
+        # Sanitize ioc_value: strip newlines/control chars that could break msg.exe
+        safe_ioc = ioc_value.replace("\n", "").replace("\r", "").strip()[:120]
+        short = f"PhantomEye [{severity}]: {alert_type} — {safe_ioc}"
+        subprocess.run(["msg", ADMIN_PC, short], capture_output=True, timeout=5)
+    except Exception as e:
+        log.debug("msg.exe notification failed (non-critical): %s", e)
 
 
 def _is_duplicate(ioc_value: str, conn: sqlite3.Connection) -> bool:
@@ -157,7 +164,6 @@ def _send_email(
 
     body = (
         f"PhantomEye Alert\n"
-        f"Red Parrot Accounting Ltd\n\n"
         f"Severity   : {severity}\n"
         f"Alert      : {alert_type}\n"
         f"IOC        : {ioc_value}\n"

@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_monitor.py — PhantomEye v1.3
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for monitor.py — netstat parsing, IOC checking,
 #   and subprocess error handling.
@@ -99,15 +98,20 @@ Active Connections
         assert len(result) == 1
         assert result[0]["remote_ip"] == "8.8.8.8"
 
-    def test_ipv6_lines_ignored(self):
-        """Lines with IPv6 addresses should be filtered out (no dotted-quad match)."""
+    def test_ipv6_lines_parsed(self):
+        """Public IPv6 connections are parsed; private IPv6 is filtered out."""
         output = """\
   TCP    [::1]:54321            [::1]:443              ESTABLISHED
+  TCP    [2001:4860:4860::8888]:54322   [2606:4700:4700::1111]:443   ESTABLISHED
   TCP    192.168.1.10:54322     8.8.8.8:443            ESTABLISHED
 """
         result = _parse_netstat(output)
-        assert len(result) == 1
-        assert result[0]["remote_ip"] == "8.8.8.8"
+        assert len(result) == 2
+        ips = {c["remote_ip"] for c in result}
+        assert ips == {"2606:4700:4700::1111", "8.8.8.8"}
+        v6 = next(c for c in result if c["remote_ip"] == "2606:4700:4700::1111")
+        assert v6["remote_port"] == "443"
+        assert v6["remote_addr"] == "[2606:4700:4700::1111]:443"
 
 
 # ---------------------------------------------------------------------------

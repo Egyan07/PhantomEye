@@ -4,9 +4,8 @@
 
 | Version | Supported |
 |---------|-----------|
-| 2.1.x   | Yes       |
-| 2.0.x   | Yes       |
-| < 2.0   | No        |
+| 2.2.x   | Yes       |
+| < 2.2   | No        |
 
 ## Reporting a Vulnerability
 
@@ -39,6 +38,7 @@ The following are in scope for security reports:
 - Authentication bypass (email credentials)
 - Sensitive data exposure
 - Denial of service via crafted input
+- Web UI: token bypass, local-only binding issues, path traversal
 
 The following are out of scope:
 

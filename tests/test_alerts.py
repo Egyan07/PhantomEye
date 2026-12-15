@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_alerts.py — PhantomEye v1.2
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for alerts.py — deduplication logic and record_alert behaviour.
 #   Uses in-memory SQLite so no files are written.

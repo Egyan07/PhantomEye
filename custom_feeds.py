@@ -1,6 +1,5 @@
 # =============================================================================
 #   custom_feeds.py — PhantomEye v1.5
-#   Red Parrot Accounting Ltd
 #
 #   Manages user-defined custom threat feeds stored in custom_feeds.json.
 #   Custom feeds are loaded alongside the built-in 8 feeds and use the
@@ -9,6 +8,8 @@
 
 import json
 import os
+import re
+from urllib.parse import urlparse
 
 from config import LOG_DIR
 from logger import log
@@ -42,14 +43,31 @@ def save_custom_feeds(feeds: dict[str, dict]) -> None:
         log.error("Could not save custom feeds: %s", e)
 
 
+def _valid_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url.strip())
+        return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+    except ValueError:
+        return False
+
+
 def add_custom_feed(name: str, url: str, feed_type: str, feed_format: str, label: str) -> bool:
-    """Add a custom feed. Returns True on success."""
+    """Add a custom feed. Returns True on success. Rejects invalid URLs."""
+    if not _valid_url(url):
+        log.warning("Rejected custom feed '%s': URL must start with http:// or https://", name)
+        return False
+    if feed_type not in ("ip", "domain"):
+        return False
+    if feed_format not in ("plain_ip", "plain_domain", "url_extract", "feodo_csv", "abuse_ssl_csv"):
+        return False
+
     feeds = load_custom_feeds()
-    key = f"custom_{name.lower().replace(' ', '_')}"
+    slug = re.sub(r"[^a-z0-9_]+", "_", name.lower().strip()).strip("_") or "feed"
+    key = f"custom_{slug}"
     if key in feeds:
         return False
     feeds[key] = {
-        "url": url,
+        "url": url.strip(),
         "type": feed_type,
         "format": feed_format,
         "label": f"[Custom] {label}",

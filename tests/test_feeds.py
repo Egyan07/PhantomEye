@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_feeds.py — PhantomEye v1.2
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for feeds.py — feed parsing and column detection.
 #   Run with: pytest tests/test_feeds.py -v

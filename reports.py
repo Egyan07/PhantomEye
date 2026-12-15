@@ -1,6 +1,5 @@
 # =============================================================================
 #   reports.py — PhantomEye v1.3
-#   Red Parrot Accounting Ltd
 #
 #   Self-contained dark-themed HTML report generator for alert history.
 #   No third-party dependencies — stdlib only.
@@ -52,7 +51,7 @@ def _build_html(alerts: list[tuple]) -> str:
     rows = []
     for a in alerts:
         timestamp, severity, alert_type, ioc_value, ioc_type, source_feed, context, details = a
-        sev_class = "critical" if severity == "CRITICAL" else "high"
+        sev_class = {"CRITICAL": "critical", "HIGH": "high"}.get(severity, "info")
         rows.append(
             f"<tr class='{sev_class}'>"
             f"<td>{_esc(timestamp)}</td>"
@@ -81,6 +80,7 @@ def _build_html(alerts: list[tuple]) -> str:
   td {{ padding: 8px; border-bottom: 1px solid #30363d; }}
   tr.critical td {{ color: #f85149; }}
   tr.high td {{ color: #d29922; }}
+  tr.info td {{ color: #8b949e; }}
   .footer {{ margin-top: 30px; color: #30363d; font-size: 12px; }}
 </style>
 </head>
@@ -95,6 +95,6 @@ def _build_html(alerts: list[tuple]) -> str:
 {table_rows}
 </tbody>
 </table>
-<p class="footer">Red Parrot Accounting Ltd — PhantomEye</p>
+<p class="footer">PhantomEye</p>
 </body>
 </html>"""

@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_lookup.py — PhantomEye v1.2
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for lookup.py — cache hit/miss, subdomain walk, empty input,
 #   and format_lookup_result output.

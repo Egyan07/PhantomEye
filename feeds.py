@@ -1,6 +1,5 @@
 # =============================================================================
 #   feeds.py — PhantomEye v1.2.1
-#   Red Parrot Accounting Ltd
 #
 #   Threat feed download, parsing, and IOC database ingestion.
 #   Also manages the in-memory IOC set and metadata cache.
@@ -27,9 +26,9 @@ import os
 import sqlite3
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from config import DB_PATH, FEEDS_DIR, THREAT_FEEDS, VERSION
+from config import DB_PATH, FEED_REFRESH_HOURS, FEEDS_DIR, THREAT_FEEDS, VERSION
 from custom_feeds import load_custom_feeds
 from logger import log
 from utils import (
@@ -105,30 +104,41 @@ def get_last_feed_time() -> str:
 # ---------------------------------------------------------------------------
 
 
+MAX_FEED_BYTES = 50 * 1024 * 1024
+
+
+def _read_cached_feed(feed_name: str, filepath: str) -> str | None:
+    if os.path.exists(filepath):
+        log.info("Using cached feed for: %s", feed_name)
+        try:
+            with open(filepath, encoding="utf-8") as f:
+                return f.read()
+        except OSError as read_err:
+            log.error("Could not read cached feed [%s]: %s", feed_name, read_err)
+    return None
+
+
 def download_feed(feed_name: str, feed_config: dict) -> str | None:
     """
     Download a single threat feed and return raw content as a string.
-    Falls back to the cached file on download failure.
+    Falls back to the cached file on download failure or oversized response.
     """
     url = feed_config["url"]
     filepath = os.path.join(FEEDS_DIR, f"{feed_name}.txt")
     try:
         req = urllib.request.Request(url, headers={"User-Agent": f"PhantomEye/{VERSION}"})
         with urllib.request.urlopen(req, timeout=30) as resp:
-            content = resp.read().decode("utf-8", errors="ignore")
+            raw = resp.read(MAX_FEED_BYTES + 1)
+        if len(raw) > MAX_FEED_BYTES:
+            log.warning("Feed [%s] exceeds %d byte limit; ignoring download", feed_name, MAX_FEED_BYTES)
+            return _read_cached_feed(feed_name, filepath)
+        content = raw.decode("utf-8", errors="ignore")
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(content)
         return content
-    except urllib.error.URLError as e:
+    except (urllib.error.URLError, OSError) as e:
         log.warning("Feed download failed [%s]: %s", feed_name, e)
-        if os.path.exists(filepath):
-            log.info("Using cached feed for: %s", feed_name)
-            try:
-                with open(filepath, encoding="utf-8") as f:
-                    return f.read()
-            except OSError as read_err:
-                log.error("Could not read cached feed [%s]: %s", feed_name, read_err)
-        return None
+        return _read_cached_feed(feed_name, filepath)
 
 
 # ---------------------------------------------------------------------------
@@ -228,7 +238,7 @@ def update_feeds(callback=None) -> int:
     Download all threat feeds, parse them, and upsert IOCs into the database.
     Reloads the in-memory IOC cache and meta cache when done.
 
-    callback: optional callable(str) for GUI progress messages.
+    callback: optional callable(str) for web UI progress messages.
     Returns total IOC count in database after update.
     """
     log.info("=" * 60)
@@ -265,6 +275,7 @@ def update_feeds(callback=None) -> int:
                     (feed_name, label, now),
                 )
                 conn.commit()
+                # Keep this feed's existing sources and IOCs: we have no fresh data.
                 msg = f"  {label}: FAILED (no cache available)"
                 log.warning(msg)
                 if callback:
@@ -275,23 +286,26 @@ def update_feeds(callback=None) -> int:
             ioc_type = feed_config["type"]
             threat_type = _THREAT_MAP.get(feed_name, "malicious")
 
-            added = 0
-            for ioc_value in iocs:
-                try:
-                    cur.execute(
-                        """
-                        INSERT OR IGNORE INTO iocs
-                            (type, value, threat_type, source, first_added, last_updated)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                        (ioc_type, ioc_value, threat_type, feed_name, now, now),
-                    )
-                    if cur.rowcount > 0:
-                        added += 1
-                except Exception as e:
-                    log.debug("IOC insert failed [%s / %s]: %s", feed_name, ioc_value, e)
+            cur.execute("SELECT COUNT(*) FROM iocs")
+            before = cur.fetchone()[0]
 
-            cur.execute("UPDATE iocs SET last_updated=? WHERE source=?", (now, feed_name))
+            rows = [(ioc_type, v, threat_type, feed_name, now, now) for v in iocs]
+            cur.executemany(
+                """
+                INSERT INTO iocs (type, value, threat_type, source, first_added, last_updated)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(type, value) DO UPDATE SET last_updated = excluded.last_updated
+                """,
+                rows,
+            )
+
+            # Replace this feed's source rows with the current snapshot
+            cur.execute("DELETE FROM ioc_sources WHERE source = ?", (feed_name,))
+            cur.executemany(
+                "INSERT OR IGNORE INTO ioc_sources (type, value, source) VALUES (?, ?, ?)",
+                [(ioc_type, v, feed_name) for v in iocs],
+            )
+
             cur.execute(
                 """
                 INSERT OR REPLACE INTO feed_status
@@ -301,11 +315,31 @@ def update_feeds(callback=None) -> int:
                 (feed_name, label, now, len(iocs)),
             )
 
+            cur.execute("SELECT COUNT(*) FROM iocs")
+            added = cur.fetchone()[0] - before
             conn.commit()
             total_new += added
             log.info("  %-30s %6d IOCs (%d new)", label, len(iocs), added)
             if callback:
                 callback(f"  {label}: {len(iocs):,} IOCs ({added} new)")
+
+        # Drop sources for feeds that no longer exist, then prune IOCs that no
+        # feed lists any more (stale IOCs would keep causing false positives).
+        placeholders = ",".join("?" for _ in all_feeds)
+        if placeholders:
+            cur.execute(
+                f"DELETE FROM ioc_sources WHERE source NOT IN ({placeholders})",
+                tuple(all_feeds),
+            )
+        cur.execute(
+            """
+            DELETE FROM iocs WHERE NOT EXISTS (
+                SELECT 1 FROM ioc_sources s
+                WHERE s.type = iocs.type AND s.value = iocs.value
+            )
+            """
+        )
+        conn.commit()
 
         cur.execute("SELECT COUNT(*) FROM iocs")
         total = cur.fetchone()[0]
@@ -324,22 +358,22 @@ def update_feeds(callback=None) -> int:
 
 def check_stale_feeds() -> list[str]:
     """
-    Return a list of feed names that have FAILED status or have never run.
+    Return feed names that have FAILED status, have never run, or have not
+    been updated within 24 hours (or twice the refresh interval, if larger).
     Used by --check CLI mode and the dashboard health indicator.
     """
     stale = []
     all_feeds = {**THREAT_FEEDS, **load_custom_feeds()}
+    max_age_hours = max(24, FEED_REFRESH_HOURS * 2)
+    cutoff = (datetime.now() - timedelta(hours=max_age_hours)).strftime("%Y-%m-%d %H:%M:%S")
     try:
         conn = sqlite3.connect(DB_PATH)
-        # FIX: conn.close() moved into a finally block so it is always called
-        # even when a SELECT raises.  Previously it sat at the bottom of the
-        # try body and was skipped on any exception, leaking the file handle.
         try:
             cur = conn.cursor()
             for feed_name in all_feeds:
-                cur.execute("SELECT status FROM feed_status WHERE feed_name=?", (feed_name,))
+                cur.execute("SELECT status, last_updated FROM feed_status WHERE feed_name=?", (feed_name,))
                 row = cur.fetchone()
-                if row is None or row[0] != "OK":
+                if row is None or row[0] != "OK" or not row[1] or row[1] < cutoff:
                     stale.append(feed_name)
         finally:
             conn.close()

@@ -1,6 +1,5 @@
 # =============================================================================
 #   lookup.py — PhantomEye v1.2
-#   Red Parrot Accounting Ltd
 #
 #   IOC lookup engine.
 #
@@ -16,7 +15,7 @@ import sqlite3
 
 from config import DB_PATH
 from feeds import feeds_loaded, get_ioc_cache, get_last_feed_time
-from utils import is_valid_ip, is_whitelisted
+from utils import is_valid_domain, is_valid_ip, is_whitelisted
 
 
 def is_ioc_known(value: str, ioc_type: str) -> bool:
@@ -86,7 +85,32 @@ def lookup_ioc(value: str, ioc_type: str = None) -> dict:
         }
 
     if ioc_type is None:
-        ioc_type = "ip" if is_valid_ip(value) else "domain"
+        if is_valid_ip(value):
+            ioc_type = "ip"
+        elif is_valid_domain(value):
+            ioc_type = "domain"
+        else:
+            return {
+                "found": False,
+                "value": value,
+                "type": "unknown",
+                "matches": [],
+                "total_iocs": feeds_loaded(),
+                "feeds_last_updated": get_last_feed_time(),
+                "zero_feeds_warning": feeds_loaded() == 0,
+                "error": "Invalid input — enter a valid IP address or domain name.",
+            }
+    elif (ioc_type == "ip" and not is_valid_ip(value)) or (ioc_type == "domain" and not is_valid_domain(value)):
+        return {
+            "found": False,
+            "value": value,
+            "type": "unknown",
+            "matches": [],
+            "total_iocs": feeds_loaded(),
+            "feeds_last_updated": get_last_feed_time(),
+            "zero_feeds_warning": feeds_loaded() == 0,
+            "error": f"Invalid {ioc_type} value: {value}",
+        }
 
     total_iocs = feeds_loaded()
     result = {
@@ -105,52 +129,43 @@ def lookup_ioc(value: str, ioc_type: str = None) -> dict:
 
     result["found"] = True
 
-    # Fetch metadata from DB only on a confirmed hit (one query)
+    # Fetch metadata from DB only on a confirmed hit.
+    # Walk up the domain hierarchy so subdomain hits still report their sources.
     conn = sqlite3.connect(DB_PATH)
     try:
         cur = conn.cursor()
-
-        cur.execute(
-            """
-            SELECT type, value, threat_type, source, first_added, last_updated
-            FROM iocs WHERE value = ? AND type = ?
-        """,
-            (value, ioc_type),
-        )
-        row = cur.fetchone()
-        if row:
-            result["matches"].append(
-                {
-                    "threat_type": row[2],
-                    "source": row[3],
-                    "first_added": row[4],
-                    "last_updated": row[5],
-                }
-            )
-
-        # Subdomain parent match
-        if ioc_type == "domain" and not result["matches"]:
+        candidates = [value]
+        if ioc_type == "domain":
             parts = value.split(".")
-            for i in range(1, len(parts) - 1):
-                parent = ".".join(parts[i:])
-                cur.execute(
-                    """
-                    SELECT type, value, threat_type, source
-                    FROM iocs WHERE value = ? AND type = 'domain'
+            candidates += [".".join(parts[i:]) for i in range(1, len(parts) - 1)]
+
+        for candidate in candidates:
+            cur.execute(
+                """
+                SELECT s.source, i.threat_type, i.first_added, i.last_updated
+                FROM iocs i
+                JOIN ioc_sources s ON s.type = i.type AND s.value = i.value
+                WHERE i.value = ? AND i.type = ?
+                ORDER BY s.source
                 """,
-                    (parent,),
-                )
-                parent_row = cur.fetchone()
-                if parent_row:
-                    result["subdomain_match"] = parent
-                    result["matches"].append(
-                        {
-                            "threat_type": parent_row[2],
-                            "source": parent_row[3],
-                            "note": f"Subdomain of known malicious domain: {parent}",
-                        }
-                    )
-                    break
+                (candidate, ioc_type),
+            )
+            rows = cur.fetchall()
+            if not rows:
+                continue
+            for source, threat_type, first_added, last_updated in rows:
+                match = {
+                    "threat_type": threat_type or "malicious",
+                    "source": source,
+                    "first_added": first_added,
+                    "last_updated": last_updated,
+                }
+                if candidate != value:
+                    match["note"] = f"Subdomain of known malicious domain: {candidate}"
+                result["matches"].append(match)
+            if candidate != value:
+                result["subdomain_match"] = candidate
+            break
     except Exception as e:
         from logger import log
 

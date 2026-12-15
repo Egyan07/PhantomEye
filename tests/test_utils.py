@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_utils.py — PhantomEye v1.2
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for utils.py — IP/domain validation, private range detection,
 #   URL extraction, and whitelist logic.

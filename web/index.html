@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="phantom-token" content="__PHANTOM_TOKEN__">
+<title>PhantomEye — Threat overview</title>
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+
+<aside class="sidebar" aria-label="Primary navigation">
+  <div class="brand">
+    <svg class="brand-mark" width="27" height="27" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <path fill="#3ecf8e" d="M5 26V13L16 4l11 9v13l-5.5-5.2V13.6L16 9.2l-5.5 4.4v7.2z"/>
+      <path fill="#3ecf8e" d="M13 26l3-4 3 4-3 2z"/>
+    </svg>
+    <div>
+      <div class="brand-name">PhantomEye</div>
+      <div class="brand-sub">Local watch</div>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <div class="nav-label">Monitor</div>
+    <a class="nav-item" href="#/overview" data-view="overview">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      Overview
+    </a>
+    <a class="nav-item" href="#/lookup" data-view="lookup">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      Lookup
+    </a>
+    <a class="nav-item" href="#/email" data-view="email">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>
+      Email Headers
+    </a>
+    <a class="nav-item" href="#/alerts" data-view="alerts">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v6c0 4.5 3.4 7.2 8 8 4.6-.8 8-3.5 8-8V7l-8-4Z"/><path d="M12 8v5M12 16h.01"/></svg>
+      Alerts
+      <span class="nav-count" id="nav-alert-count" hidden></span>
+    </a>
+    <div class="nav-label">Intelligence</div>
+    <a class="nav-item" href="#/feeds" data-view="feeds">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="8" ry="2.8"/><path d="M4 5.5v6c0 1.5 3.6 2.8 8 2.8s8-1.3 8-2.8v-6"/><path d="M4 11.5v6c0 1.5 3.6 2.8 8 2.8s8-1.3 8-2.8v-6"/></svg>
+      Feeds
+    </a>
+    <a class="nav-item" href="#/connections" data-view="connections">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 5 14L17 12h4"/></svg>
+      Connections
+    </a>
+  </nav>
+
+  <div class="side-foot">
+    <div class="side-stat"><span class="dot" id="side-dot"></span><span id="side-feeds">Loading feeds…</span></div>
+    <div class="side-meta"><span>v2.2.0</span><span>Local only</span></div>
+  </div>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <div class="search">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="global-search" type="text" placeholder="Search alerts or check an IP / domain…" autocomplete="off" aria-label="Global search">
+      <span class="kbd">/</span>
+    </div>
+    <div class="top-right">
+      <span class="chip" id="top-chip"><span class="dot" id="top-chip-dot"></span><span id="top-chip-text">Checking feeds…</span></span>
+      <button class="icon-btn" id="btn-refresh" type="button" title="Refresh this view" aria-label="Refresh">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
+      </button>
+      <button class="btn btn-primary" id="btn-top-update" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>
+        Update feeds
+      </button>
+    </div>
+  </header>
+
+  <div class="content" id="content">
+    <div id="view" aria-live="polite"></div>
+  </div>
+</main>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="modal-root"></div>
+
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

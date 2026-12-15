@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_scanner.py — PhantomEye v1.2
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for scanner.py — firewall log scanner, DNS cache scanner,
 #   and email header analyser.

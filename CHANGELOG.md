@@ -2,6 +2,45 @@
 
 All notable changes to PhantomEye are documented here.
 
+## v2.2.0
+
+### New local web dashboard
+
+- Replaced the Tkinter desktop app with a local web UI: `webapp.py` (standard-library HTTP server on `127.0.0.1`) serving `web/` (vanilla HTML/CSS/JS, no build step, no runtime dependencies)
+- Views: Overview, Lookup (single + bulk), Email Headers, Alerts, Feeds, Connections
+- Dark console theme with self-hosted Geist / Geist Mono fonts and a new minimal **P.** monogram logo + favicon
+- Per-session `X-Phantom-Token` header protects POST/DELETE requests; strict CSP and path-traversal guard on static files
+- Background jobs (feed update, firewall/DNS scan) run on a server thread with live progress and logs
+- Alerts: filter, copy/lookup row actions, CSV/HTML export, confirmed clear-all
+- Feeds: add/remove custom feeds with validation, update-all progress, stale/failed health states, blocklist export
+- Connections: scan now + live polling mode, malicious-match banner, alerts recorded with 24h deduplication
+- `python main.py` (no arguments) and `--gui` / `--web` launch the web dashboard and open the default browser
+- Installer generates a one-click launcher and Desktop/Start Menu shortcuts; the uninstaller removes them
+- Opening the dashboard again reuses the running server instead of starting a second one
+- Installer and uninstaller updated for the web UI (copy `web/` and `webapp.py`, generate the launcher; no `gui/` folder)
+
+### Audit fixes
+
+- **Database:** new `ioc_sources` table tracks every feed that lists an indicator (migrated from existing `iocs.source`), plus an alerts dedupe index
+- **Feeds:** bulk upsert via `executemany`; feed updates record all sources and prune indicators no longer listed by any feed; orphan sources removed; 50 MB download cap with cached-file fallback; stale check uses `FEED_REFRESH_HOURS`
+- **Lookup:** invalid input returns an explicit error; matches join `ioc_sources` for multi-source results; subdomain matches report the parent's sources; URL auto-strip retained
+- **Scanner:** folded email headers are unfolded before IP/domain extraction
+- **Geolocation:** switched to `ipwho.is` with an in-memory cache (no key required)
+- **Alerts:** desktop `msg.exe` notification runs off the request thread; email body text no longer references old branding
+- **Monitor:** IPv6 endpoints parsed correctly; `check_connections(record_alerts=True)` records alerts on matching connections
+- **Custom feeds:** URL scheme, type, and format validated; feed keys sanitised
+- **Reports:** severity classes cover CRITICAL / HIGH / INFO
+- **Security/logging:** whitelist checks use precomputed frozensets; log file handler is created lazily so importing modules does not create directories
+- Removed all "Red Parrot Accounting Ltd" references; placeholder email addresses now use `example.com`
+
+### Tests and docs
+
+- Added `tests/test_webapp.py` (21 tests) for the web API, token protection, static assets, custom-feed lifecycle, and job runner
+- Removed `tests/test_theme.py`; updated monitor and geolocation tests
+- 236 tests passing
+- CI now also runs a `windows-latest` job; syntax check covers `webapp.py`
+- README, screenshots, banner, SECURITY.md, installer and uninstaller brought up to date
+
 ## v2.1.0
 
 - **New:** Bulk lookup — paste multiple IPs/domains, check all at once

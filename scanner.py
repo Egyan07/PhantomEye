@@ -1,6 +1,5 @@
 # =============================================================================
 #   scanner.py — PhantomEye v1.2
-#   Red Parrot Accounting Ltd
 #
 #   Three scan engines:
 #     scan_firewall_logs()    — Windows Firewall pfirewall.log
@@ -140,8 +139,14 @@ def scan_firewall_logs(callback=None) -> list[dict]:
                                 )
                             context = f"Firewall log — dst — action={action} at {parts[0]} {parts[1]}"
                             recorded = _record_and_commit(
-                                sev, a_type, dst_ip, "ip", "firewall_scan",
-                                context, detail, conn,
+                                sev,
+                                a_type,
+                                dst_ip,
+                                "ip",
+                                "firewall_scan",
+                                context,
+                                detail,
+                                conn,
                             )
                             hit = {
                                 "ioc": dst_ip,
@@ -170,8 +175,14 @@ def scan_firewall_logs(callback=None) -> list[dict]:
                             )
                             context = f"Firewall log — src — action={action} at {parts[0]} {parts[1]}"
                             recorded = _record_and_commit(
-                                sev, a_type, src_ip, "ip", "firewall_scan",
-                                context, detail, conn,
+                                sev,
+                                a_type,
+                                src_ip,
+                                "ip",
+                                "firewall_scan",
+                                context,
+                                detail,
+                                conn,
                             )
                             hit = {
                                 "ioc": src_ip,
@@ -251,9 +262,13 @@ def scan_dns_cache(callback=None) -> list[dict]:
 
             context = "Found in Windows DNS resolver cache"
             recorded = _record_and_commit(
-                "CRITICAL", "MALICIOUS DOMAIN IN DNS CACHE",
-                domain, "domain", "dns_scan",
-                context, "Machine recently resolved this known malicious domain.",
+                "CRITICAL",
+                "MALICIOUS DOMAIN IN DNS CACHE",
+                domain,
+                "domain",
+                "dns_scan",
+                context,
+                "Machine recently resolved this known malicious domain.",
                 conn,
             )
 
@@ -288,7 +303,15 @@ def analyse_email_headers(header_text: str, callback=None) -> str:
          Previously any line containing '[' was also searched, causing false
          positives from Message-ID headers and other bracketed fields.
     """
-    lines = header_text.splitlines()
+    # Unfold folded headers: continuation lines start with whitespace and belong
+    # to the header line above them (Received: headers from relays often wrap).
+    lines: list[str] = []
+    for raw in header_text.splitlines():
+        if raw[:1] in (" ", "\t") and lines:
+            lines[-1] += " " + raw.strip()
+        else:
+            lines.append(raw)
+
     ip_pattern = re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b")
     domain_pattern = re.compile(r"from\s+([a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})", re.IGNORECASE)
 

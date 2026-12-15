@@ -10,10 +10,29 @@ custom_feeds.json
 # Downloaded threat feeds — regenerated on first run
 feeds/
 
-# Python cache
+# Python cache and test/lint caches
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local virtual environments
+.venv/
+venv/
+
+# Local AI/agent tooling and skills (not part of the app)
+.agents/
+.claude/
+.freebuff/
+skills-lock.json
+
+# Temporary screenshots and local test data
+_shots/
+_tmp_shots/
 
 # VS Code
 .vscode/
@@ -21,3 +40,4 @@ __pycache__/
 # Windows
 Thumbs.db
 Desktop.ini
+.DS_Store

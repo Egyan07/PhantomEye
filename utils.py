@@ -1,6 +1,5 @@
 # =============================================================================
 #   utils.py — PhantomEye v1.2
-#   Red Parrot Accounting Ltd
 #
 #   Pure utility functions: IP/domain validation, private-range detection,
 #   URL parsing, whitelist checks. No side effects.
@@ -17,6 +16,10 @@ import re
 from urllib.parse import urlparse
 
 from config import WHITELIST_DOMAINS, WHITELIST_IPS
+
+# Precomputed once so feed parsing does not rebuild them for every line.
+_WHITELIST_IPS_SET = frozenset(w.lower() for w in WHITELIST_IPS)
+_WHITELIST_DOMAINS_LIST = tuple(w.lower() for w in WHITELIST_DOMAINS)
 
 # ---------------------------------------------------------------------------
 #   IP helpers  (stdlib ipaddress — correct, fast, no regex needed)
@@ -124,10 +127,9 @@ def is_whitelisted(value: str, ioc_type: str) -> bool:
     if ioc_type == "ip":
         if is_private_ip(value):
             return True
-        return value in {w.lower() for w in WHITELIST_IPS}
+        return value in _WHITELIST_IPS_SET
     elif ioc_type == "domain":
-        for wl in WHITELIST_DOMAINS:
-            wl = wl.lower()
+        for wl in _WHITELIST_DOMAINS_LIST:
             if value == wl or value.endswith("." + wl):
                 return True
     return False

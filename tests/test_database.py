@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_database.py — PhantomEye v1.2
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for database.py — table creation and idempotency.
 #   Uses a temp file path so no files persist between tests.

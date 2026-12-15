@@ -15,27 +15,21 @@
 #   ╚══════╝   ╚═╝   ╚══════╝
 #
 # =============================================================================
-#   Tool    : PhantomEye v1.2
+#   Tool    : PhantomEye v2.2
 #   Author  : Coded by Egyan
-#   Company : Red Parrot Accounting Ltd
 #   Purpose : Threat Intelligence Platform — auto-checks your network against
 #             known malware IPs, C2 servers, phishing domains, and spam senders.
 #
-#   Changelog v1.2:
-#     - FIX: IPv6 validation rewritten with stdlib ipaddress module
-#             (old regex had a character-class typo that rejected many valid IPs)
-#     - FIX: messagebox calls in GUI moved off background threads (thread-safety)
-#     - FIX: init_database/load_ioc_cache no longer called twice on --gui
-#     - FIX: Empty lookup query returns explicit error instead of false "Clean"
-#     - FIX: SMTP now uses ssl.create_default_context() (cert verification)
-#     - FIX: Email IP extraction restricted to Received: headers only
-#     - FIX: Firewall scanner now checks source IP (inbound attacks) too
-#     - FIX: Double whitelist check in feed parser removed
-#     - FIX: Bare except:pass replaced with logged warnings throughout
-#     - NEW: _meta_cache in feeds.py — zero extra DB connections per lookup
-#     - NEW: --version flag
-#     - NEW: --check flag (config validation + feed health report)
-#     - NEW: check_stale_feeds() used by --check and Dashboard health card
+#   Modes:
+#     (no args) | --gui | --web : launch the local web dashboard
+#     --update-feeds            : download and refresh all threat feeds
+#     --scan                    : headless firewall + DNS scan (scheduled task)
+#     --lookup <ioc>            : check one IP, domain, or URL
+#     --check                   : config, database, and feed health check
+#     --version                 : print version
+#
+#   The web dashboard is served by webapp.py on 127.0.0.1 using only the
+#   Python standard library. The UI assets live in ./web.
 # =============================================================================
 
 import argparse
@@ -58,7 +52,7 @@ def _print_banner() -> None:
     print()
     print("=" * 65)
     print(f"  PhantomEye v{VERSION}  —  Threat Intelligence Platform")
-    print("  Coded by Egyan  |  Red Parrot Accounting Ltd")
+    print("  Coded by Egyan")
     print(f"  {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print("=" * 65)
     print()
@@ -67,11 +61,12 @@ def _print_banner() -> None:
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="main",
-        description=f"PhantomEye v{VERSION} — Threat Intelligence Platform\nCoded by Egyan | Red Parrot Accounting Ltd",
+        description=f"PhantomEye v{VERSION} — Threat Intelligence Platform\nCoded by Egyan",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--gui", action="store_true", help="Launch the graphical dashboard")
+    group.add_argument("--gui", action="store_true", help="Launch the local web dashboard")
+    group.add_argument("--web", action="store_true", help="Alias for --gui (local web dashboard)")
     group.add_argument("--update-feeds", action="store_true", help="Download / refresh all threat feeds")
     group.add_argument("--scan", action="store_true", help="Run firewall + DNS scan (headless, for scheduled task)")
     group.add_argument(
@@ -85,9 +80,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 def main() -> None:
     _print_banner()
 
-    # No arguments → launch GUI directly (double-click / shortcut use)
+    # No arguments → launch the local web dashboard (double-click / shortcut use)
     if len(sys.argv) < 2:
-        _launch_gui()
+        _launch_web()
         return
 
     parser = _build_arg_parser()
@@ -101,14 +96,14 @@ def main() -> None:
         _run_check()
         return
 
+    if args.gui or args.web:
+        _launch_web()
+        return
+
     # All other modes need the DB
     init_database()
 
-    if args.gui:
-        load_ioc_cache()
-        _launch_gui_no_reinit()
-
-    elif args.update_feeds:
+    if args.update_feeds:
         log.info("Mode: --update-feeds")
         update_feeds()
 
@@ -120,7 +115,7 @@ def main() -> None:
         total = len(fw_hits) + len(dns_hits)
         print(f"\nScan complete. {total} malicious IOC(s) detected.")
         if total > 0:
-            print("Check the Alert History tab or database for details.")
+            print("Open the dashboard and check Alerts for details.")
 
     elif args.lookup:
         load_ioc_cache()
@@ -193,32 +188,11 @@ def _run_check() -> None:
         sys.exit(0)
 
 
-def _launch_gui() -> None:
-    """Launch GUI after initialising DB and cache (called when no CLI args)."""
-    import tkinter as tk
+def _launch_web() -> None:
+    """Launch the local web dashboard (opens the default browser)."""
+    from webapp import run_server
 
-    from gui.app import PhantomEyeApp
-
-    init_database()
-    load_ioc_cache()
-
-    root = tk.Tk()
-    PhantomEyeApp(root)
-    root.mainloop()
-
-
-def _launch_gui_no_reinit() -> None:
-    """
-    Launch GUI when init_database/load_ioc_cache have already been called
-    by main() — avoids the double-init that existed in v1.0/v1.1.
-    """
-    import tkinter as tk
-
-    from gui.app import PhantomEyeApp
-
-    root = tk.Tk()
-    PhantomEyeApp(root)
-    root.mainloop()
+    run_server()
 
 
 if __name__ == "__main__":

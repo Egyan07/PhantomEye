@@ -13,7 +13,7 @@ body:
     attributes:
       label: PhantomEye Version
       description: Run `python main.py --version` to find this.
-      placeholder: "e.g. 1.4.0"
+      placeholder: "e.g. 2.2.0"
     validations:
       required: true
 
@@ -58,7 +58,7 @@ body:
       label: Steps to reproduce
       description: How can we reproduce the bug?
       placeholder: |
-        1. Open PhantomEye GUI
+        1. Open the PhantomEye dashboard
         2. Click '...'
         3. See error
     validations:

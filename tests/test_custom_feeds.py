@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_custom_feeds.py — PhantomEye v1.5
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for custom_feeds.py — custom feed CRUD operations.
 #   Run with: pytest tests/test_custom_feeds.py -v

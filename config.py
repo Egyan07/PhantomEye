@@ -1,6 +1,5 @@
 # =============================================================================
-#   config.py — PhantomEye v1.2
-#   Red Parrot Accounting Ltd
+#   config.py — PhantomEye v2.2
 #
 #   All user-editable configuration lives here.
 #   Edit this file before first run.
@@ -9,10 +8,13 @@
 import os
 
 # Tool version (referenced by main.py)
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 # Admin machine name for msg.exe desktop alerts
 ADMIN_PC = "ADMINPC"
+
+# Local web UI (python main.py --gui)
+WEB_PORT = 8765
 
 # How often to refresh threat feeds (hours)
 FEED_REFRESH_HOURS = 6
@@ -33,8 +35,8 @@ FIREWALL_LOG_DAYS = 1
 #     [System.Environment]::SetEnvironmentVariable(
 #       'PHANTOMEYE_EMAIL_PASSWORD', 'your_app_password', 'Machine')
 EMAIL_ENABLED = False
-EMAIL_FROM = "phantomeye@redparrot.co.uk"
-EMAIL_TO = "admin@redparrot.co.uk"
+EMAIL_FROM = "phantomeye@example.com"
+EMAIL_TO = "admin@example.com"
 EMAIL_SMTP_SERVER = "smtp.gmail.com"
 EMAIL_SMTP_PORT = 587
 

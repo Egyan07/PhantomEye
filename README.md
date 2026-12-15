@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/banner.png" alt="PhantomEye banner" width="900"/>
+  <img src="assets/banner.png" alt="PhantomEye banner" width="100%"/>
 </p>
 
 <p align="center">
   <a href="https://github.com/Egyan07/PhantomEye/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Egyan07/PhantomEye/ci.yml?label=CI&logo=githubactions&logoColor=white" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-222%2B%20passing-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-236%20passing-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-zero-brightgreen" alt="Dependencies">
   <a href="https://github.com/Egyan07/PhantomEye/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Egyan07/PhantomEye" alt="License"></a>
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <strong>8 threat feeds · 222+ tests · custom feeds · zero dependencies · 3 scan engines · IP geolocation · 40,000+ IOCs</strong>
+  <strong>8 threat feeds · local web dashboard · 236 tests · custom feeds · zero dependencies · IP geolocation</strong>
 </p>
 
 <p align="center">
@@ -25,7 +25,9 @@
 
 ## What Is PhantomEye?
 
-PhantomEye is a free, zero-dependency threat intelligence platform for Windows. It automatically downloads indicators of compromise (IOCs) from 8 public threat feeds, then scans your firewall logs, DNS cache, and email headers against 40,000+ known-bad IPs and domains. When a match is found it logs a timestamped alert, displays it in the GUI dashboard, and optionally sends an email notification. That gives small businesses and home labs automated threat monitoring without paid subscriptions, cloud accounts, or third-party agents.
+PhantomEye is a free, zero-dependency threat intelligence platform for Windows. It downloads indicators of compromise (IOCs) from 8 public threat feeds, then checks your firewall logs, DNS cache, email headers, and active TCP connections against known-bad IPs and domains. Matches become timestamped alerts in a local web dashboard, with optional desktop and email notifications.
+
+It runs entirely on the Python standard library. There is no cloud account, no agent, no build step, and no third-party runtime package. The web UI is served by a small local HTTP server on `127.0.0.1` and opens in your default browser.
 
 ---
 
@@ -33,11 +35,12 @@ PhantomEye is a free, zero-dependency threat intelligence platform for Windows. 
 
 ```
 ┌──────────┐     ┌──────────┐     ┌──────────┐     ┌──────────┐
-│  UPDATE   │────▶│   SCAN   │────▶│  ALERT   │────▶│  REVIEW  │
-│           │     │          │     │          │     │          │
-│ 8 feeds   │     │ Firewall │     │ Desktop  │     │ Dashboard│
-│ fetched & │     │ DNS cache│     │ + email  │     │ + CSV    │
-│ cached    │     │ Email    │     │ notify   │     │ export   │
+│  UPDATE  │────▶│   SCAN   │────▶│  ALERT   │────▶│  REVIEW  │
+│          │     │          │     │          │     │          │
+│ 8 feeds  │     │ Firewall │     │ Desktop  │     │ Web UI   │
+│ fetched  │     │ DNS cache│     │ + email  │     │ + CSV /  │
+│ & cached │     │ Email    │     │ notify   │     │ HTML     │
+│          │     │ netstat  │     │          │     │ export   │
 └──────────┘     └──────────┘     └──────────┘     └──────────┘
 ```
 
@@ -45,29 +48,17 @@ PhantomEye is a free, zero-dependency threat intelligence platform for Windows. 
 
 ## Screenshots
 
-| Dashboard | IP / Domain Lookup |
+| Overview | IP / Domain Lookup |
 |:-:|:-:|
-| ![Dashboard](https://raw.githubusercontent.com/Egyan07/PhantomEye/main/screenshots/Dashboard.png) | ![IP Domain Lookup](https://raw.githubusercontent.com/Egyan07/PhantomEye/main/screenshots/IP-Domain%20Lookup.png) |
+| ![Overview](screenshots/Dashboard.png) | ![IP Domain Lookup](screenshots/IP-Domain%20Lookup.png) |
 
-| Email Header Analyzer | DNS Cache | Alert History |
-|:-:|:-:|:-:|
-| ![Email Header Analyzer](https://raw.githubusercontent.com/Egyan07/PhantomEye/main/screenshots/Email%20Header%20Analyzer.png) | ![DNS Cache](https://raw.githubusercontent.com/Egyan07/PhantomEye/main/screenshots/DNS%20Cache.png) | ![Alert History](https://raw.githubusercontent.com/Egyan07/PhantomEye/main/screenshots/Alert%20History.png) |
+| Email Header Analyser | Alert History |
+|:-:|:-:|
+| ![Email Header Analyzer](screenshots/Email%20Header%20Analyzer.png) | ![Alert History](screenshots/Alert%20History.png) |
 
----
-
-## Comparison
-
-| Capability | PhantomEye | Snort | OSSEC | CrowdStrike Free |
-|---|:-:|:-:|:-:|:-:|
-| Free & open-source | :white_check_mark: | :white_check_mark: | :white_check_mark: | :x: |
-| Zero dependencies | :white_check_mark: | :x: | :x: | :x: |
-| Windows-native install | :white_check_mark: | :x: | :white_check_mark: | :white_check_mark: |
-| Threat-feed IOC matching | :white_check_mark: | :white_check_mark: | :x: | :white_check_mark: |
-| Email header analysis | :white_check_mark: | :x: | :x: | :x: |
-| DNS cache scanning | :white_check_mark: | :x: | :x: | :x: |
-| GUI dashboard | :white_check_mark: | :x: | :white_check_mark: | :white_check_mark: |
-| No cloud account needed | :white_check_mark: | :white_check_mark: | :white_check_mark: | :x: |
-| Setup time | ~2 min | 30+ min | 15+ min | 10+ min |
+| Feed Status | Connection Monitor |
+|:-:|:-:|
+| ![Feed Status](screenshots/Feed%20Status.png) | ![Connection Monitor](screenshots/Connection%20Monitor.png) |
 
 ---
 
@@ -77,50 +68,51 @@ PhantomEye is a free, zero-dependency threat intelligence platform for Windows. 
 
 | Feature | Description |
 |---|---|
-| Firewall Log Scanner | Checks Windows Firewall log for outbound and inbound connections to known malicious IPs |
+| Firewall Log Scanner | Checks Windows Firewall log entries for outbound and inbound connections to known malicious IPs |
 | DNS Cache Scanner | Reads the Windows DNS resolver cache and flags domains matching threat feeds |
-| Email Header Analyzer | Paste raw Outlook headers and it extracts and checks every relay IP and sender domain |
-| IP / Domain Lookup | Instant verdict from 40,000+ IOCs. Paste any IP, domain, or full URL |
-| Multi-feed matching | Each IOC is checked against all 8 feeds and the result names the feed that flagged it |
-| Connection Monitor | Real-time netstat polling checks active TCP connections against threat feeds |
-| IP Geolocation | Lookup results show country, city, ISP, and AS number for malicious IPs |
-| Custom feeds | Add your own threat feed URLs. They go through the same parsing pipeline as the built-in feeds |
-| Bulk lookup | Paste multiple IPs or domains and check them all against the threat feeds at once |
+| Email Header Analyser | Paste raw Outlook headers; extracts and checks every relay IP and sender domain, including folded headers |
+| IP / Domain Lookup | Instant verdict with feed sources; accepts IPs, domains, IPv6, and full URLs (auto-stripped) |
+| Multi-feed matching | Each indicator is tracked per feed in `ioc_sources`, so results name every feed that flags it |
+| Subdomain matching | A subdomain of a listed domain resolves to the parent entry and reports its sources |
+| Bulk lookup | Paste multiple IPs or domains (up to 500 lines) and check them together |
+| IP Geolocation | IP hits include city, country, ISP, org, and AS number via `ipwho.is` (cached in memory) |
+| Connection Monitor | Scans active public TCP peers via `netstat` and flags matches; optional live polling every 10 seconds |
+| Custom feeds | Add or remove your own feed URLs from the Feeds view; validated URL, type, and format |
 
 ### Monitoring
 
 | Feature | Description |
 |---|---|
 | Scheduled feed updates | Windows Scheduled Task refreshes all 8 feeds every 6 hours |
-| Scheduled morning scan | Daily 6 AM scan runs headlessly and alerts on any new matches |
-| Alert deduplication | Same IOC will not re-alert within 24 hours |
+| Scheduled morning scan | Daily 6:00 AM headless firewall + DNS scan |
+| Alert deduplication | The same indicator does not re-alert within 24 hours |
+| Desktop notifications | Non-blocking `msg.exe` toast to `ADMIN_PC` on new alerts |
 | Email notifications | Optional SMTP alerts with TLS and verified server certificates |
-| Alert history | Full timestamped log with search, filter, and CSV export |
-| Feed status dashboard | Per-feed IOC count, last-update timestamp, and health indicator |
-| HTML report export | Generate shareable dark-themed HTML reports from alert history |
-| Feed update progress | Visual progress bar during feed downloads |
-| Alert search | Real-time filtering across all alert fields |
+| Alert history | Timestamped log with search, filter, copy, lookup, CSV export, HTML report, and clear-all |
+| Feed health | Per-feed IOC count, last update time, and Healthy / Stale / Failed / Pending state |
+| Feed update progress | Live progress bar and log while feeds download and are ingested |
 | IOC blocklist export | Export all malicious IPs as a firewall-ready text file |
-| Right-click menus | Copy IOC or quick-lookup from alert history |
+| Global search | Press `/` in the top bar to jump to a lookup or filter alerts |
 
 ### Developer Experience
 
 | Feature | Description |
 |---|---|
-| 222+ unit tests | Covers utils, feeds, lookup, alerts, database, scanners, geolocation, reports, monitor, custom feeds, security, CLI, and theme |
+| Local web dashboard | Python stdlib HTTP server + vanilla HTML/CSS/JS, self-hosted fonts, no npm or build step |
+| One-click launcher | The installer creates a launcher plus Desktop and Start Menu shortcuts |
+| Single instance | Opening the dashboard again reuses the running server instead of starting a second one |
+| 236 unit tests | Covers utils, feeds, lookup, alerts, database, scanners, geolocation, reports, monitor, custom feeds, security, CLI, and web app |
 | Zero runtime dependencies | Runs entirely on the Python standard library |
-| Health check CLI | `--check` validates config, DB connectivity, and feed freshness |
-| Keyboard shortcuts | F5, Ctrl+U/F/D, Ctrl+1-6 for quick navigation |
-| Tooltips | Hover tooltips on every action button |
+| Health check CLI | `python main.py --check` validates config, database connectivity, and feed freshness |
+| Cross-platform CI | Tests on Ubuntu (Python 3.10–3.13) and Windows (Python 3.12), plus Ruff lint/format |
 | CodeQL SAST | Automated security scanning on every push |
-| Security tests | 18 input validation tests covering path traversal, injection, and oversized input |
-| Clean architecture | 23 focused modules, no 1,000-line files |
+| Session-token API | Mutating web requests require a per-session `X-Phantom-Token` header; server binds to `127.0.0.1` only |
 
 ---
 
 ## Threat Feeds
 
-All feeds are free and require no account or API key.
+All built-in feeds are free and require no account or API key.
 
 | Feed | Type | Coverage |
 |---|---|---|
@@ -133,6 +125,8 @@ All feeds are free and require no account or API key.
 | Botvrij.eu | Domain | Malicious domains |
 | Botvrij.eu | IP | Malicious IPs |
 
+Feed updates replace each feed's source rows and prune indicators that no feed lists any more. Built-in feeds download with a 50 MB size limit and fall back to the cached copy when a download fails.
+
 ---
 
 ## Quick Start
@@ -142,13 +136,16 @@ All feeds are free and require no account or API key.
 1. Download or clone the repository
 2. Open `config.py` and set `ADMIN_PC` to your machine name
 3. Right-click `Install_PhantomEye.bat` → **Run as administrator**
-4. PhantomEye launches automatically and feeds are downloaded
+4. The installer copies the modules and the `web/` UI, creates a launcher plus Desktop and Start Menu shortcuts, creates the scheduled tasks, downloads feeds, and launches the dashboard in your browser
 
 The installer creates two Windows Scheduled Tasks:
+
 - **Feed update**: every 6 hours
 - **Morning scan**: daily at 6:00 AM
 
 Both run as your user account, not SYSTEM.
+
+Open PhantomEye at any time with the **PhantomEye** shortcut on your Desktop or Start Menu. You can also double-click `Start_PhantomEye.bat` in the install folder. The dashboard opens in your browser. Close the launcher window to stop PhantomEye.
 
 ### Option B: manual
 
@@ -161,9 +158,11 @@ cd PhantomEye
 # Update feeds
 python main.py --update-feeds
 
-# Launch the GUI
+# Launch the local web dashboard (opens http://127.0.0.1:8765)
 python main.py --gui
 ```
+
+If you used the installer, double-click the PhantomEye shortcut instead of typing the command. `python main.py` with no arguments does the same as `--gui`. If port `8765` is already in use, the server picks a free port and prints the URL.
 
 ---
 
@@ -174,21 +173,23 @@ pip install pytest
 pytest tests/ -v
 ```
 
-| Test suite | File | Tests |
+| Test suite | File | Coverage |
 |---|---|---|
 | Utilities | `test_utils.py` | IP/domain validation, whitelist, URL stripping |
-| Feeds | `test_feeds.py` | Feed parsing, caching, staleness detection |
-| Lookup | `test_lookup.py` | IOC lookup engine, edge cases |
+| Feeds | `test_feeds.py` | Parsing, caching, multi-source ingestion, pruning, size cap, staleness |
+| Lookup | `test_lookup.py` | Lookup engine, invalid input, multi-source and subdomain matches |
 | Alerts | `test_alerts.py` | Dispatch, deduplication, email formatting |
-| Database | `test_database.py` | Schema creation, read/write, migrations |
-| Scanner | `test_scanner.py` | Firewall, DNS, and email scanners |
-| Geolocation | `test_geolocation.py` | IP geolocation lookups, caching, error handling |
-| Reports | `test_reports.py` | HTML report generation and formatting |
-| Monitor | `test_monitor.py` | Netstat parsing, connection monitoring, IOC checks |
-| Custom Feeds | `test_custom_feeds.py` | Custom feed CRUD, validation, persistence (9 tests) |
-| Security | `test_security.py` | Path traversal, injection, oversized input validation (18 tests) |
+| Database | `test_database.py` | Schema creation, read/write, `ioc_sources` migration |
+| Scanner | `test_scanner.py` | Firewall, DNS, and email scanners (including folded headers) |
+| Geolocation | `test_geolocation.py` | `ipwho.is` payloads, caching, error handling |
+| Reports | `test_reports.py` | HTML report generation, severity classes |
+| Monitor | `test_monitor.py` | Netstat parsing (IPv4/IPv6), connection checks, alert recording |
+| Custom Feeds | `test_custom_feeds.py` | Custom feed CRUD, validation, persistence |
+| Security | `test_security.py` | Path traversal, injection, oversized input validation |
 | CLI | `test_main.py` | Argument parsing, version flag, check mode, banner output |
-| Theme | `test_theme.py` | Color constants, button factory, scrolled-text widget |
+| Web app | `test_webapp.py` | API payloads, lookup/bulk labels, custom feeds, job runner, token protection, static assets, exports |
+
+CI runs the suite on Ubuntu (Python 3.10, 3.11, 3.12, 3.13) and Windows (Python 3.12).
 
 ---
 
@@ -200,32 +201,44 @@ pytest tests/ -v
                         │   (CLI)     │
                         └──────┬──────┘
                                │
-              ┌────────────────┼────────────────┐
-              │                │                │
-        ┌─────▼─────┐   ┌─────▼─────┐   ┌─────▼─────┐
-        │  feeds.py  │   │scanner.py │   │  gui/     │
-        │  Download  │   │ Firewall  │   │  app.py   │
-        │  & cache   │   │ DNS cache │   │  Tabs     │
-        │            │   │ Email hdr │   │  Theme    │
-        │ monitor.py │   │           │   │           │
-        │ reports.py │   │geolocation│   │           │
-        │custom_feeds│   │  .py      │   │           │
-        │  .py       │   │           │   │           │
-        └─────┬──────┘   └─────┬─────┘   └─────┬─────┘
-              │                │               │
-        ┌─────▼──────────────▼───────────────▼──┐
-        │            lookup.py                    │
-        │        O(1) IOC lookup engine           │
-        └─────────────────┬───────────────────────┘
-                          │
-              ┌───────────┼───────────┐
-              │           │           │
-        ┌─────▼───┐ ┌────▼────┐ ┌────▼─────┐
-        │alerts.py│ │database │ │ utils.py │
-        │ Dispatch│ │  .py    │ │ Validate │
-        │ + email │ │ SQLite  │ │ & parse  │
-        └─────────┘ └─────────┘ └──────────┘
+        ┌──────────────┬───────┴────────┬─────────────────┐
+        │              │                │                 │
+  ┌─────▼─────┐  ┌─────▼─────┐   ┌──────▼──────┐   ┌──────▼──────┐
+  │ feeds.py  │  │scanner.py │   │ webapp.py   │   │ monitor.py  │
+  │ download  │  │ firewall  │   │ stdlib HTTP │   │ netstat     │
+  │ parse     │  │ DNS cache │   │ JSON API    │   │ connections │
+  │ ingest    │  │ email hdr │   │ job runner  │   │ reports.py  │
+  │           │  │           │   │             │   │ HTML report │
+  │custom_    │  │geolocation│   │  web/       │   │             │
+  │feeds.py   │  │ .py       │   │  index.html │   │             │
+  └─────┬─────┘  └─────┬─────┘   │  app.css/js │   └──────┬──────┘
+        │              │         └──────┬──────┘          │
+        └──────────────┴────────────────┴─────────────────┘
+                               │
+                     ┌─────────▼─────────┐
+                     │     lookup.py     │
+                     │ O(1) IOC lookup   │
+                     │ (in-memory cache) │
+                     └─────────┬─────────┘
+                               │
+          ┌────────────────────┼────────────────────┐
+          │                    │                    │
+    ┌─────▼─────┐        ┌─────▼─────┐        ┌─────▼─────┐
+    │ alerts.py │        │database.py│        │ utils.py  │
+    │ dispatch  │        │ SQLite    │        │ validate  │
+    │ + email   │        │ iocs      │        │ parse     │
+    │           │        │ioc_sources│        │ whitelist │
+    └───────────┘        └───────────┘        └───────────┘
 ```
+
+Key files:
+
+- `webapp.py` — local HTTP server, JSON API, background jobs, session token check
+- `web/` — `index.html`, `assets/app.css`, `assets/app.js`, self-hosted Geist fonts, favicon
+- `database.py` — SQLite schema (`iocs`, `ioc_sources`, `alerts`, `feed_status`) and migration
+- `feeds.py` — feed download, parsing, ingestion, pruning, caches
+- `lookup.py` — lookup engine against the in-memory cache with source metadata
+- `scanner.py`, `monitor.py`, `geolocation.py`, `reports.py`, `alerts.py`, `custom_feeds.py`, `utils.py`
 
 ---
 
@@ -234,14 +247,14 @@ pytest tests/ -v
 
 | Command | Description |
 |---|---|
-| `python main.py --gui` | Launch the GUI dashboard |
-| `python main.py --update-feeds` | Download and cache all 8 threat feeds |
-| `python main.py --scan` | Run a headless scan (firewall + DNS + email) |
+| `python main.py` | Launch the local web dashboard |
+| `python main.py --gui` | Launch the local web dashboard (same as no arguments) |
+| `python main.py --web` | Alias for `--gui` |
+| `python main.py --update-feeds` | Download and ingest all threat feeds |
+| `python main.py --scan` | Run a headless firewall + DNS scan (for Task Scheduler) |
 | `python main.py --lookup <ioc>` | Look up a single IP, domain, or URL |
 | `python main.py --check` | Validate config, database, and feed health |
 | `python main.py --version` | Print the current version |
-
-All commands can be combined with Windows Task Scheduler or wrapped in batch scripts for automation.
 
 </details>
 
@@ -253,13 +266,23 @@ Edit `config.py` to customise PhantomEye for your environment.
 
 | Setting | Default | Description |
 |---|---|---|
-| `ADMIN_PC` | `""` | Your machine name, required for the scheduled tasks |
+| `VERSION` | `"2.2.0"` | Tool version |
+| `ADMIN_PC` | `"ADMINPC"` | Machine name used for `msg.exe` desktop alerts |
+| `WEB_PORT` | `8765` | Preferred port for the local web dashboard |
+| `FEED_REFRESH_HOURS` | `6` | Hours between scheduled feed updates |
+| `FIREWALL_LOG` | `C:\Windows\System32\LogFiles\Firewall\pfirewall.log` | Windows Firewall log path |
+| `FIREWALL_LOG_DAYS` | `1` | Days of firewall log to scan |
+| `ALERT_DEDUPE_HOURS` | `24` | Minimum hours before the same indicator alerts again |
+| `ALERT_HISTORY_LIMIT` | `500` | Default alert history limit shown in the dashboard |
 | `EMAIL_ENABLED` | `False` | Enable SMTP email alerts |
-| `SMTP_SERVER` | `"smtp.gmail.com"` | SMTP server address |
-| `SMTP_PORT` | `587` | SMTP port (TLS) |
-| `ALERT_HISTORY_LIMIT` | `500` | Maximum alerts stored in the database |
-| `FEED_UPDATE_HOURS` | `6` | Hours between scheduled feed updates |
-| Custom feeds | `custom_feeds.json` in LOG_DIR | Add your own threat feed URLs (managed via Feed Status tab) |
+| `EMAIL_FROM` / `EMAIL_TO` | `phantomeye@example.com` / `admin@example.com` | Replace with your own addresses before enabling email |
+| `EMAIL_SMTP_SERVER` | `"smtp.gmail.com"` | SMTP server address |
+| `EMAIL_SMTP_PORT` | `587` | SMTP port (STARTTLS) |
+| `WHITELIST_IPS` / `WHITELIST_DOMAINS` | localhost + common vendors | Always treated as safe (subdomains included) |
+| `LOG_DIR` / `DB_PATH` / `FEEDS_DIR` | `C:\SecurityLogs\PhantomEye\...` | Storage paths |
+| Custom feeds | `custom_feeds.json` in `LOG_DIR` | Managed from the Feeds view or by editing the file |
+
+Feed staleness is flagged when a feed has never succeeded, has status `FAILED`, or is older than `max(24, 2 × FEED_REFRESH_HOURS)` hours.
 
 ### Email password
 
@@ -277,13 +300,15 @@ Store your SMTP password as a Windows environment variable. Never hardcode it:
 
 | Area | Measure |
 |---|---|
-| Network | All feed downloads use HTTPS, and no data leaves the machine except optional email alerts |
+| Network | Feed downloads use HTTPS; no data leaves the machine except optional email alerts and `ipwho.is` geolocation lookups for malicious IPs |
+| Web UI | Binds to `127.0.0.1` only; POST/DELETE require the per-session `X-Phantom-Token` header; CSP blocks inline scripts; static file paths cannot escape `web/`; responses use `no-store` |
 | Email | SMTP uses TLS with `ssl.create_default_context()`, so the server certificate is verified |
 | Credentials | Email password read from the environment at runtime, never stored in config or database |
 | Database | Local SQLite only, no remote connections, no user data uploaded |
-| Input validation | IPs validated with the `ipaddress` stdlib, domains sanitised before lookup, URLs stripped automatically |
-| Alert integrity | 24-hour deduplication prevents alert flooding, history capped at a configurable limit |
-| Resource safety | All database connections wrapped in `try/finally`, SMTP calls use an explicit 30 second timeout |
+| Input validation | IPs validated with the `ipaddress` stdlib, domains sanitised before lookup, URLs stripped automatically, feed URLs must be `http(s)` |
+| Feed safety | Downloads capped at 50 MB, cached copy used on failure, custom feed keys sanitised |
+| Alert integrity | 24-hour deduplication prevents alert flooding; history capped at a configurable limit |
+| Resource safety | Database connections wrapped in `try/finally`; SMTP calls use a 30-second timeout; background jobs run on daemon threads |
 | SAST scanning | CodeQL analysis on every push/PR and weekly schedule |
 
 For vulnerability reporting, see [SECURITY.md](SECURITY.md).
@@ -308,12 +333,13 @@ For the firewall scanner to detect threats, Windows must be configured to log co
 
 | Limitation | Detail |
 |---|---|
-| Windows only | Reads Windows Firewall logs and the DNS cache, does not run on Linux or macOS |
-| Known-bad detection only | Matches against public threat feeds, does not detect zero-day or novel attacks |
+| Windows only | Reads Windows Firewall logs, DNS cache, and `netstat`; does not run on Linux or macOS |
+| Known-bad detection only | Matches against public threat feeds; does not detect zero-day or novel attacks |
 | Feed lag | Public feeds typically lag 24 to 72 hours behind live threats |
-| No real-time blocking | Detects and alerts, does not drop packets or kill processes |
-| Single machine | Scans the local machine only, no multi-host or network-wide deployment |
-| No auto-update | Feed URLs are hardcoded, new feeds require a code change |
+| No real-time blocking | Detects and alerts; does not drop packets or kill processes |
+| Single machine | Scans the local machine only; no multi-host or network-wide deployment |
+| Browser required | The dashboard needs a modern browser (Edge, Chrome, Firefox, Safari) on the same machine |
+| Geolocation quota | `ipwho.is` is a free public endpoint; lookups are cached in memory and failures are non-fatal |
 
 ---
 
@@ -321,12 +347,14 @@ For the firewall scanner to detect threats, Windows must be configured to log co
 
 | Symptom | Fix |
 |---|---|
+| Dashboard does not open | Double-click the PhantomEye shortcut (installer) or run `python main.py --gui`. Check the launcher window for the printed URL (it may have chosen another port if `WEB_PORT` was busy) and open it manually |
 | "No feeds loaded" on first launch | Run `python main.py --update-feeds` or wait for the scheduled task |
+| Feeds show Stale | Run `python main.py --update-feeds` or use **Update feeds** in the dashboard |
 | Firewall scan finds nothing | Enable firewall logging, see [Enabling Windows Firewall Logging](#enabling-windows-firewall-logging) |
-| Email alerts not sending | Verify `EMAIL_ENABLED = True` in `config.py` and that the environment variable `PHANTOMEYE_EMAIL_PASSWORD` is set |
-| `--check` reports stale feeds | Feeds older than 24 hours are flagged. Run `--update-feeds` to refresh |
-| GUI does not launch | Ensure you are running Python 3.10+ with tkinter (included in the standard Windows installer) |
+| Email alerts not sending | Verify `EMAIL_ENABLED = True` and that `PHANTOMEYE_EMAIL_PASSWORD` is set; check `EMAIL_FROM` / `EMAIL_TO` |
+| Desktop alerts do not appear | Set `ADMIN_PC` to your exact Windows machine name |
 | Permission errors on install | Right-click `Install_PhantomEye.bat` → **Run as administrator** |
+| A request says "Invalid session token" | Reload the page; tokens are per server session and reset when the server restarts |
 
 ---
 
@@ -341,12 +369,14 @@ pip install pytest ruff
 pytest tests/ -v
 ```
 
+There is no frontend build step. Edit files in `web/` and refresh the browser.
+
 ### Pull request checklist
 
 - [ ] All existing tests pass (`pytest tests/ -v`)
 - [ ] New code has corresponding tests
 - [ ] No new runtime dependencies (stdlib only)
-- [ ] `ruff check .` passes with no errors
+- [ ] `ruff check .` and `ruff format --check .` pass
 - [ ] Commit messages are clear and descriptive
 
 ---
@@ -357,7 +387,6 @@ pytest tests/ -v
 |---|---|
 | VirusTotal API integration | Planned |
 | Scheduled report summaries (HTML email) | Planned |
-| Custom feed URL support via config | Under consideration |
 | Multi-machine alert aggregation | Under consideration |
 | Linux / macOS firewall log support | Future |
 | Plugin system for third-party scanners | Future |
@@ -376,4 +405,4 @@ PhantomEye is a **known-bad detector**. It matches your network activity against
 
 ---
 
-<p align="center"><em>PhantomEye. See the threats they can't.</em></p>
+<p align="center"><em>PhantomEye. Local threat watch.</em></p>

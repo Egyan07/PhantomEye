@@ -1,6 +1,5 @@
 # =============================================================================
 #   tests/test_geolocation.py — PhantomEye v1.4
-#   Red Parrot Accounting Ltd
 #
 #   Unit tests for geolocation.py — IP geolocation via ip-api.com.
 #   Run with: pytest tests/test_geolocation.py -v
@@ -32,7 +31,14 @@ def mock_env(tmp_path):
         yield
 
 
-from geolocation import geolocate_ip
+from geolocation import _geo_cache, geolocate_ip
+
+
+@pytest.fixture(autouse=True)
+def clear_geo_cache():
+    _geo_cache.clear()
+    yield
+    _geo_cache.clear()
 
 
 def _make_response(data: dict) -> BytesIO:
@@ -47,12 +53,14 @@ def _make_response(data: dict) -> BytesIO:
 class TestGeolocateIP:
     def test_successful_lookup(self):
         payload = {
-            "status": "success",
+            "success": True,
             "country": "United Kingdom",
             "city": "London",
-            "isp": "BT",
-            "org": "BT Public Internet Service",
-            "as": "AS2856 British Telecommunications PLC",
+            "connection": {
+                "asn": 2856,
+                "isp": "BT",
+                "org": "BT Public Internet Service",
+            },
         }
         mock_resp = _make_response(payload)
         mock_resp.__enter__ = lambda s: s
@@ -64,10 +72,25 @@ class TestGeolocateIP:
         assert result["city"] == "London"
         assert result["isp"] == "BT"
         assert result["org"] == "BT Public Internet Service"
-        assert result["as_number"] == "AS2856 British Telecommunications PLC"
+        assert result["as_number"] == "AS2856 BT Public Internet Service"
+
+    def test_second_lookup_uses_cache(self):
+        payload = {
+            "success": True,
+            "country": "United Kingdom",
+            "city": "London",
+            "connection": {"asn": 2856, "isp": "BT", "org": "BT"},
+        }
+        mock_resp = _make_response(payload)
+        mock_resp.__enter__ = lambda s: s
+        mock_resp.__exit__ = lambda s, *a: None
+        with patch("geolocation.urllib.request.urlopen", return_value=mock_resp) as mock_open:
+            geolocate_ip("1.2.3.4")
+            geolocate_ip("1.2.3.4")
+        assert mock_open.call_count == 1
 
     def test_failed_status(self):
-        payload = {"status": "fail", "message": "reserved range"}
+        payload = {"success": False, "message": "reserved range"}
         mock_resp = _make_response(payload)
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = lambda s, *a: None
@@ -100,7 +123,7 @@ class TestGeolocateIP:
         assert result is None
 
     def test_missing_fields_use_defaults(self):
-        payload = {"status": "success"}
+        payload = {"success": True}
         mock_resp = _make_response(payload)
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = lambda s, *a: None
