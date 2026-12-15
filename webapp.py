@@ -19,7 +19,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from config import ALERT_HISTORY_LIMIT, DB_PATH, THREAT_FEEDS, VERSION, WEB_PORT
+from config import (
+    ALERT_HISTORY_LIMIT,
+    CONNECTION_MONITOR_ENABLED,
+    CONNECTION_MONITOR_SECONDS,
+    DB_PATH,
+    THREAT_FEEDS,
+    VERSION,
+    WEB_PORT,
+)
 from custom_feeds import add_custom_feed, load_custom_feeds, remove_custom_feed
 from database import add_allowlist, init_database, remove_allowlist
 from feeds import (
@@ -31,7 +39,12 @@ from feeds import (
 )
 from logger import log
 from lookup import lookup_ioc
-from monitor import check_connections, get_active_connections
+from monitor import (
+    get_monitor_state,
+    scan_now,
+    start_background_monitor,
+    stop_background_monitor,
+)
 from reports import _build_html
 from scanner import analyse_email_headers, scan_dns_cache, scan_firewall_logs
 from utils import is_valid_domain, is_valid_ip
@@ -391,6 +404,17 @@ def _overview_payload() -> dict:
 
     scans = _recent_scans(5)
     last_scan = scans[0]["timestamp"] if scans else None
+    live = get_monitor_state()
+    connections = (
+        {
+            "count": live["count"],
+            "threats": live["threats"],
+            "scanned_at": live["timestamp"],
+            "running": live["running"],
+        }
+        if live.get("timestamp")
+        else _latest_connection_scan()
+    )
     return {
         "feeds": feeds["feeds"],
         "feeds_healthy": feeds["healthy"],
@@ -406,7 +430,7 @@ def _overview_payload() -> dict:
         "activity": activity,
         "scans": scans,
         "last_scan": last_scan,
-        "connections": _latest_connection_scan(),
+        "connections": connections,
         "job": _job_snapshot(),
         "version": VERSION,
     }
@@ -574,21 +598,25 @@ def api_feeds_update() -> tuple[int, dict]:
 
 
 def api_connections_scan() -> tuple[int, dict]:
-    connections = get_active_connections()
-    threats = check_connections(connections, record_alerts=True)
-    threat_ips = {t["remote_ip"] for t in threats}
-    for c in connections:
-        c["threat"] = c["remote_ip"] in threat_ips
-    scanned_at = _record_scan("connections", len(threats), len(connections))
+    result = scan_now()
+    connections = result["connections"]
+    threat_count = result["threat_count"]
+    scanned_at = _record_scan("connections", threat_count, len(connections))
+    result["scanned_at"] = scanned_at
+    result.pop("new_alerts", None)
     _activity_add(
-        f"Connection scan: {len(connections)} public, {len(threats)} malicious",
-        "hit" if threats else "dim",
+        f"Connection scan: {len(connections)} public, {threat_count} malicious",
+        "hit" if threat_count else "dim",
     )
-    return 200, {
-        "connections": connections,
-        "threat_count": len(threats),
-        "scanned_at": scanned_at,
-    }
+    return 200, result
+
+
+def _background_scan_activity(result: dict) -> None:
+    if result.get("new_alerts"):
+        _activity_add(
+            f"Live monitor: {result['new_alerts']} new malicious connection alert(s)",
+            "hit",
+        )
 
 
 def api_add_custom_feed(body: dict) -> tuple[int, dict]:
@@ -978,6 +1006,8 @@ def run_server(host: str = "127.0.0.1", port: int = WEB_PORT, open_browser: bool
     print(f"PhantomEye v{VERSION} is running at {url}")
     print("Press Ctrl+C to stop.")
     log.info("Web UI listening at %s", url)
+    if CONNECTION_MONITOR_ENABLED and start_background_monitor(CONNECTION_MONITOR_SECONDS, _background_scan_activity):
+        print(f"Live connection monitor running every {CONNECTION_MONITOR_SECONDS}s")
 
     if open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
@@ -987,6 +1017,7 @@ def run_server(host: str = "127.0.0.1", port: int = WEB_PORT, open_browser: bool
     except KeyboardInterrupt:
         pass
     finally:
+        stop_background_monitor()
         httpd.server_close()
 
 

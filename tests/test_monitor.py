@@ -31,7 +31,8 @@ def mock_env(tmp_path):
         yield
 
 
-from monitor import _parse_netstat, check_connections, get_active_connections
+import monitor
+from monitor import _parse_netstat, check_connections, get_active_connections, scan_now
 
 SAMPLE_NETSTAT = """\
 Active Connections
@@ -168,6 +169,28 @@ class TestCheckConnections:
             threats = check_connections(connections)
         assert len(threats) == 1
         assert threats[0]["threat"] is True
+
+    def test_scan_now_updates_live_state(self):
+        connections = [
+            {"remote_ip": "185.234.1.1", "remote_port": "443", "state": "ESTABLISHED"},
+            {"remote_ip": "8.8.8.8", "remote_port": "443", "state": "ESTABLISHED"},
+        ]
+        threats = [{"remote_ip": "185.234.1.1", "remote_port": "443", "state": "ESTABLISHED", "alert_created": True}]
+        try:
+            with (
+                patch("monitor.get_active_connections", return_value=connections),
+                patch("monitor.check_connections", return_value=threats),
+            ):
+                result = scan_now()
+            assert result["threat_count"] == 1
+            assert result["new_alerts"] == 1
+            assert result["connections"][0]["threat"] is True
+            state = monitor.get_monitor_state()
+            assert state["count"] == 2
+            assert state["threats"] == 1
+            assert state["timestamp"]
+        finally:
+            monitor._monitor_state.update({"running": False, "timestamp": None, "count": 0, "threats": 0})
 
     def test_skips_allowlisted_ip(self):
         connections = [

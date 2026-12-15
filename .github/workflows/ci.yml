@@ -42,6 +42,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Build Rust helper
+        run: cargo build --release --manifest-path native/logscan/Cargo.toml
+
       - name: Install test dependencies
         run: pip install pytest
 
@@ -50,6 +53,16 @@ jobs:
 
       - name: Verify no syntax errors in all modules
         run: python -m py_compile alerts.py config.py custom_feeds.py database.py feeds.py geolocation.py logger.py lookup.py main.py monitor.py reports.py scanner.py utils.py webapp.py
+
+  rust:
+    name: Rust helper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test and build Rust helper
+        run: |
+          cargo test --manifest-path native/logscan/Cargo.toml
+          cargo build --release --manifest-path native/logscan/Cargo.toml
 
   lint:
     name: Lint (Ruff)

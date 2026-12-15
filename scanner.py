@@ -15,11 +15,15 @@
 #   - Domain deduplication cap ([:20]) raised to 50 for better coverage.
 # =============================================================================
 
+import json
+import os
 import re
 import sqlite3
 import subprocess
 from datetime import datetime, timedelta
+from pathlib import Path
 
+import lookup
 from alerts import record_alert
 from config import DB_PATH, FIREWALL_LOG, FIREWALL_LOG_DAYS
 from logger import log
@@ -61,6 +65,106 @@ def _record_and_commit(
 # ---------------------------------------------------------------------------
 
 
+def _rust_scanner_path() -> str | None:
+    """Return the built Rust firewall-log scanner path, or None."""
+    root = Path(__file__).resolve().parent
+    names = (
+        ["phantom_logscan.exe", "phantom_logscan"] if os.name == "nt" else ["phantom_logscan", "phantom_logscan.exe"]
+    )
+    candidates = [root / name for name in names]
+    candidates += [root / "native" / "logscan" / "target" / "release" / name for name in names]
+    for path in candidates:
+        if path.is_file():
+            return str(path)
+    return None
+
+
+def _scan_firewall_with_rust(log_path: str, cutoff: str) -> list[dict] | None:
+    """Run the Rust log scanner. Returns None so the caller can use the Python fallback."""
+    exe = _rust_scanner_path()
+    if not exe:
+        return None
+    try:
+        cache = lookup.get_ioc_cache()
+        ioc_ips = sorted(ip for ip in cache.get("ip", set()) if is_valid_ip(ip) and not is_private_ip(ip))
+        if not ioc_ips:
+            return []
+        proc = subprocess.Popen(
+            [exe, log_path, cutoff],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        out, err = proc.communicate("\n".join(ioc_ips), timeout=60)
+        if proc.returncode != 0:
+            log.warning("Rust firewall scanner failed: %s", (err or "").strip()[:200])
+            return None
+        data = json.loads(out or "[]")
+        if not isinstance(data, list):
+            return None
+        return [
+            h
+            for h in data
+            if isinstance(h, dict)
+            and h.get("ioc")
+            and h.get("direction") in ("outbound", "inbound")
+            and h.get("action") in ("ALLOW", "DROP")
+            and h.get("time")
+        ]
+    except Exception as e:
+        log.warning("Rust firewall scanner unavailable: %s", e)
+        return None
+
+
+def _record_firewall_hit(direction: str, ioc: str, action: str, timestamp: str, conn, callback=None) -> dict:
+    if direction == "outbound":
+        if action == "DROP":
+            sev = "CRITICAL"
+            a_type = "MALICIOUS IP — BLOCKED BY FIREWALL (infection indicator)"
+            detail = (
+                "A machine on this network attempted to connect to a known "
+                "malicious IP and was blocked by the firewall. This strongly "
+                "indicates an infected machine."
+            )
+        else:
+            sev = "CRITICAL"
+            a_type = "MALICIOUS IP IN FIREWALL LOG — ACTIVE OUTBOUND CONNECTION"
+            detail = (
+                "An outbound connection to a known malicious IP was allowed "
+                "through the firewall. Investigate immediately."
+            )
+        context = f"Firewall log — dst — action={action} at {timestamp}"
+        recorded = _record_and_commit(sev, a_type, ioc, "ip", "firewall_scan", context, detail, conn)
+        hit = {
+            "ioc": ioc,
+            "type": "ip",
+            "direction": "outbound",
+            "action": action,
+            "context": context,
+        }
+        label = "dst"
+    else:
+        sev = "HIGH"
+        a_type = "MALICIOUS IP — INBOUND CONNECTION ATTEMPT"
+        detail = f"A connection attempt was received from a known malicious IP. Action taken by firewall: {action}."
+        context = f"Firewall log — src — action={action} at {timestamp}"
+        recorded = _record_and_commit(sev, a_type, ioc, "ip", "firewall_scan", context, detail, conn)
+        hit = {
+            "ioc": ioc,
+            "type": "ip",
+            "direction": "inbound",
+            "action": action,
+            "context": context,
+        }
+        label = "src"
+    msg = f"[HIT] {ioc} ({label}) — {action} — {'(new alert)' if recorded else '(dedupe)'}"
+    log.warning(msg)
+    if callback:
+        callback(msg)
+    return hit
+
+
 def scan_firewall_logs(callback=None) -> list[dict]:
     """
     Parse Windows Firewall log and check destination AND source IPs against
@@ -70,8 +174,6 @@ def scan_firewall_logs(callback=None) -> list[dict]:
     - DROP  + malicious dst_ip → infection attempt caught by firewall (CRITICAL)
     - ALLOW/DROP + malicious src_ip → inbound scan/attack from known bad actor (HIGH)
     """
-    import os
-
     log.info("Scanning Windows Firewall logs...")
 
     if not os.path.exists(FIREWALL_LOG):
@@ -87,115 +189,65 @@ def scan_firewall_logs(callback=None) -> list[dict]:
 
     hits = []
     cutoff = datetime.now() - timedelta(days=FIREWALL_LOG_DAYS)
+    cutoff_str = cutoff.strftime("%Y-%m-%d %H:%M:%S")
     checked = set()
 
     conn = sqlite3.connect(DB_PATH)
     try:
-        with open(FIREWALL_LOG, encoding="utf-8", errors="ignore") as f:
-            for line in f:
-                line = line.strip()
-                if line.startswith("#") or not line:
+        rust_hits = _scan_firewall_with_rust(FIREWALL_LOG, cutoff_str)
+        if rust_hits is not None:
+            for item in rust_hits:
+                ioc = str(item["ioc"]).strip().lower()
+                direction = item["direction"]
+                action = str(item["action"]).upper()
+                timestamp = str(item["time"])
+                key = ("dst" if direction == "outbound" else "src", ioc)
+                if key in checked:
                     continue
-
-                # Format: date time action protocol src-ip dst-ip src-port dst-port ...
-                parts = line.split()
-                if len(parts) < 6:
-                    continue
-
-                try:
-                    log_time = datetime.strptime(f"{parts[0]} {parts[1]}", "%Y-%m-%d %H:%M:%S")
-                    if log_time < cutoff:
+                checked.add(key)
+                hits.append(_record_firewall_hit(direction, ioc, action, timestamp, conn, callback))
+        else:
+            with open(FIREWALL_LOG, encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    line = line.strip()
+                    if line.startswith("#") or not line:
                         continue
-                except ValueError:
-                    continue
 
-                action = parts[2].upper() if len(parts) > 2 else ""
-                src_ip = parts[4] if len(parts) > 4 else ""
-                dst_ip = parts[5] if len(parts) > 5 else ""
+                    # Format: date time action protocol src-ip dst-ip src-port dst-port ...
+                    parts = line.split()
+                    if len(parts) < 6:
+                        continue
 
-                if action not in ("ALLOW", "DROP"):
-                    continue
+                    try:
+                        log_time = datetime.strptime(f"{parts[0]} {parts[1]}", "%Y-%m-%d %H:%M:%S")
+                        if log_time < cutoff:
+                            continue
+                    except ValueError:
+                        continue
 
-                # --- Check destination IP (outbound / egress) ---
-                if is_valid_ip(dst_ip) and not is_private_ip(dst_ip):
-                    key = ("dst", dst_ip)
-                    if key not in checked:
-                        checked.add(key)
-                        if is_ioc_known(dst_ip, "ip"):
-                            if action == "DROP":
-                                sev = "CRITICAL"
-                                a_type = "MALICIOUS IP — BLOCKED BY FIREWALL (infection indicator)"
-                                detail = (
-                                    "A machine on this network attempted to connect to a known "
-                                    "malicious IP and was blocked by the firewall. This strongly "
-                                    "indicates an infected machine."
-                                )
-                            else:
-                                sev = "CRITICAL"
-                                a_type = "MALICIOUS IP IN FIREWALL LOG — ACTIVE OUTBOUND CONNECTION"
-                                detail = (
-                                    "An outbound connection to a known malicious IP was allowed "
-                                    "through the firewall. Investigate immediately."
-                                )
-                            context = f"Firewall log — dst — action={action} at {parts[0]} {parts[1]}"
-                            recorded = _record_and_commit(
-                                sev,
-                                a_type,
-                                dst_ip,
-                                "ip",
-                                "firewall_scan",
-                                context,
-                                detail,
-                                conn,
-                            )
-                            hit = {
-                                "ioc": dst_ip,
-                                "type": "ip",
-                                "direction": "outbound",
-                                "action": action,
-                                "context": context,
-                            }
-                            hits.append(hit)
-                            msg = f"[HIT] {dst_ip} (dst) — {action} — {'(new alert)' if recorded else '(dedupe)'}"
-                            log.warning(msg)
-                            if callback:
-                                callback(msg)
+                    action = parts[2].upper() if len(parts) > 2 else ""
+                    src_ip = parts[4] if len(parts) > 4 else ""
+                    dst_ip = parts[5] if len(parts) > 5 else ""
 
-                # --- Check source IP (inbound / ingress) ---
-                if is_valid_ip(src_ip) and not is_private_ip(src_ip):
-                    key = ("src", src_ip)
-                    if key not in checked:
-                        checked.add(key)
-                        if is_ioc_known(src_ip, "ip"):
-                            sev = "HIGH"
-                            a_type = "MALICIOUS IP — INBOUND CONNECTION ATTEMPT"
-                            detail = (
-                                "A connection attempt was received from a known malicious IP. "
-                                f"Action taken by firewall: {action}."
-                            )
-                            context = f"Firewall log — src — action={action} at {parts[0]} {parts[1]}"
-                            recorded = _record_and_commit(
-                                sev,
-                                a_type,
-                                src_ip,
-                                "ip",
-                                "firewall_scan",
-                                context,
-                                detail,
-                                conn,
-                            )
-                            hit = {
-                                "ioc": src_ip,
-                                "type": "ip",
-                                "direction": "inbound",
-                                "action": action,
-                                "context": context,
-                            }
-                            hits.append(hit)
-                            msg = f"[HIT] {src_ip} (src) — {action} — {'(new alert)' if recorded else '(dedupe)'}"
-                            log.warning(msg)
-                            if callback:
-                                callback(msg)
+                    if action not in ("ALLOW", "DROP"):
+                        continue
+
+                    timestamp = f"{parts[0]} {parts[1]}"
+                    # --- Check destination IP (outbound / egress) ---
+                    if is_valid_ip(dst_ip) and not is_private_ip(dst_ip):
+                        key = ("dst", dst_ip)
+                        if key not in checked:
+                            checked.add(key)
+                            if is_ioc_known(dst_ip, "ip"):
+                                hits.append(_record_firewall_hit("outbound", dst_ip, action, timestamp, conn, callback))
+
+                    # --- Check source IP (inbound / ingress) ---
+                    if is_valid_ip(src_ip) and not is_private_ip(src_ip):
+                        key = ("src", src_ip)
+                        if key not in checked:
+                            checked.add(key)
+                            if is_ioc_known(src_ip, "ip"):
+                                hits.append(_record_firewall_hit("inbound", src_ip, action, timestamp, conn, callback))
 
     except PermissionError:
         msg = "Cannot read firewall log — run as Administrator"

@@ -33,6 +33,8 @@ skills-lock.json
 # Temporary screenshots and local test data
 _shots/
 _tmp_shots/
+native/logscan/target/
+phantom_logscan.exe
 
 # VS Code
 .vscode/

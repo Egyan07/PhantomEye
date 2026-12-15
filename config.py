@@ -16,6 +16,10 @@ ADMIN_PC = "ADMINPC"
 # Local web UI (python main.py --gui)
 WEB_PORT = 8765
 
+# Background live connection monitor (runs while the web app is open)
+CONNECTION_MONITOR_ENABLED = True
+CONNECTION_MONITOR_SECONDS = 10
+
 # How often to refresh threat feeds (hours)
 FEED_REFRESH_HOURS = 6
 

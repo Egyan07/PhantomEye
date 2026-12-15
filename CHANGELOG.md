@@ -4,6 +4,12 @@ All notable changes to PhantomEye are documented here.
 
 ## Unreleased
 
+### Live monitoring and Rust helper
+
+- Added a background live connection monitor that checks active TCP connections every 10 seconds while the web app runs, respects the allowlist and 24h dedupe, and records alerts even when the page is closed
+- Added an optional unsigned Rust firewall-log scanner helper (`native/logscan`); Python keeps the UI, database, workflow, and fallback scanner
+- `build_native.bat` builds the Rust helper locally; `Install_PhantomEye.bat` copies it when present and stays unsigned
+
 ### Alert triage and persistence
 
 - Alerts now carry a status (`new`, `resolved`, `ignored`) with a status selector, status filter, and an open-alert count in the sidebar

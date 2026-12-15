@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Egyan07/PhantomEye/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Egyan07/PhantomEye/ci.yml?label=CI&logo=githubactions&logoColor=white" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-246%20passing-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-248%20passing-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-zero-brightgreen" alt="Dependencies">
   <a href="https://github.com/Egyan07/PhantomEye/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Egyan07/PhantomEye" alt="License"></a>
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <strong>8 threat feeds · local web dashboard · 246 tests · custom feeds · zero dependencies · IP geolocation</strong>
+  <strong>8 threat feeds · local web dashboard · 248 tests · custom feeds · zero dependencies · IP geolocation</strong>
 </p>
 
 <p align="center">
@@ -70,7 +70,8 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | Subdomain matching | A subdomain of a listed domain resolves to the parent entry and reports its sources |
 | Bulk lookup | Paste multiple IPs or domains (up to 500 lines) and check them together |
 | IP Geolocation | IP hits include city, country, ISP, org, and AS number via `ipwho.is` (cached in memory) |
-| Connection Monitor | Scans active public TCP peers via `netstat` and flags matches; optional live polling every 10 seconds |
+| Connection Monitor | Scans active public TCP peers via `netstat` and flags matches; a background monitor checks every 10 seconds while the web app runs |
+| Rust firewall-log helper | Optional unsigned Rust binary handles heavy firewall-log scanning; Python keeps the UI, database, workflow, and fallback scanner |
 | Custom feeds | Add or remove your own feed URLs from the Feeds view; validated URL, type, and format |
 
 ### Monitoring
@@ -98,7 +99,7 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | Local web dashboard | Python stdlib HTTP server + vanilla HTML/CSS/JS, self-hosted fonts, no npm or build step |
 | One-click launcher | The installer creates a launcher plus Desktop and Start Menu shortcuts |
 | Single instance | Opening the dashboard again reuses the running server instead of starting a second one |
-| 246 unit tests | Covers utils, feeds, lookup, alerts, database, scanners, geolocation, reports, monitor, custom feeds, security, CLI, and web app |
+| 248 unit tests | Covers utils, feeds, lookup, alerts, database, scanners, geolocation, reports, monitor, custom feeds, security, CLI, and web app |
 | Zero runtime dependencies | Runs entirely on the Python standard library |
 | Health check CLI | `python main.py --check` validates config, database connectivity, and feed freshness |
 | Cross-platform CI | Tests on Ubuntu (Python 3.10–3.13) and Windows (Python 3.12), plus Ruff lint/format |
@@ -132,8 +133,11 @@ Feed updates replace each feed's source rows and prune indicators that no feed l
 
 1. Download or clone the repository
 2. Open `config.py` and set `ADMIN_PC` to your machine name
-3. Right-click `Install_PhantomEye.bat` → **Run as administrator**
-4. The installer copies the modules and the `web/` UI, creates a launcher plus Desktop and Start Menu shortcuts, creates the scheduled tasks, downloads feeds, and launches the dashboard in your browser
+3. Optionally run `build_native.bat` to build the unsigned Rust firewall-log helper; the installer copies it when present, otherwise Python handles firewall scans
+4. Right-click `Install_PhantomEye.bat` → **Run as administrator**
+5. The installer copies the modules and the `web/` UI, creates a launcher plus Desktop and Start Menu shortcuts, creates the scheduled tasks, downloads feeds, and launches the dashboard in your browser
+
+> The installer and Rust helper are unsigned. Windows may show an "Unknown publisher" warning. Choose **More info > Run anyway** if you trust the download.
 
 The installer creates two Windows Scheduled Tasks:
 

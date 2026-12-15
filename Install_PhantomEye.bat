@@ -63,6 +63,12 @@ if exist "%~dp0web" (
     echo  [ERROR] web folder not found next to this installer
     pause & exit /b 1
 )
+if exist "%~dp0phantom_logscan.exe" (
+    copy /Y "%~dp0phantom_logscan.exe" "C:\SecurityLogs\PhantomEye\phantom_logscan.exe" >nul
+    echo  Native Rust scanner copied.
+) else (
+    echo  [INFO] phantom_logscan.exe not found ^(optional^). Python scanner fallback will be used.
+)
 echo  All modules copied.
 echo.
 

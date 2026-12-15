@@ -50,6 +50,7 @@ def mock_env(tmp_path):
         patch("scanner.FIREWALL_LOG", log_path),
         patch("scanner.FIREWALL_LOG_DAYS", 1),
         patch("scanner.DB_PATH", db_path),
+        patch("scanner._rust_scanner_path", return_value=None),
         patch("alerts.DB_PATH", db_path),
         patch("alerts.ADMIN_PC", "TESTPC"),
         patch("alerts.ALERT_DEDUPE_HOURS", 24),
@@ -328,6 +329,29 @@ class TestFirewallScanner:
         with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             hits = scan_firewall_logs()
         assert hits == []
+
+    def test_rust_helper_scan(self, tmp_path):
+        """The Rust helper returns the same hit shape when it is built."""
+        from pathlib import Path
+
+        import scanner
+
+        binary = "phantom_logscan.exe" if os.name == "nt" else "phantom_logscan"
+        exe = Path(__file__).resolve().parent.parent / "native" / "logscan" / "target" / "release" / binary
+        if not exe.is_file():
+            pytest.skip("Rust helper not built")
+        now = _now_str()
+        _write_firewall_log(
+            tmp_path,
+            [f"{now.split()[0]} {now.split()[1]} ALLOW TCP 192.168.1.10 185.234.1.1 54321 443"],
+        )
+        cutoff = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+        with (
+            patch("scanner._rust_scanner_path", return_value=str(exe)),
+            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+        ):
+            hits = scanner._scan_firewall_with_rust(str(tmp_path / "pfirewall.log"), cutoff)
+        assert hits == [{"ioc": "185.234.1.1", "direction": "outbound", "action": "ALLOW", "time": now}]
 
 
 # ===========================================================================
