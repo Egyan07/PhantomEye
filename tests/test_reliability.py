@@ -266,7 +266,11 @@ class TestDiagnostics:
         with pytest.raises(SystemExit) as exc:
             main._run_diagnostics(detailed=True)
         assert exc.value.code == 0
-        assert "Sysmon: installed and running" in capsys.readouterr().out
+        out = capsys.readouterr().out
+        if os.name == "nt":
+            assert "Sysmon: installed and running" in out
+        else:
+            assert "Sysmon: Windows only" in out
 
     def test_doctor_flags_missing_monitor(self, env, monkeypatch, capsys):
         import main
