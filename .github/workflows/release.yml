@@ -18,9 +18,9 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}" -replace '^v', ''
-          $config = Get-Content config.py -Raw
+          $config = Get-Content "phantomeye/core/config.py" -Raw
           if ($config -notmatch ('VERSION = "' + [regex]::Escape($version) + '"')) {
-            throw "Tag version $version does not match VERSION in config.py"
+            throw "Tag version $version does not match VERSION in phantomeye/core/config.py"
           }
 
       - name: Build Rust helper
