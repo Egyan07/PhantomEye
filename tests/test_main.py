@@ -96,6 +96,11 @@ class TestArgParser:
         args = parser.parse_args(["--collect-events"])
         assert args.collect_events is True
 
+    def test_send_report_and_sync_peers_flags(self):
+        parser = _build_arg_parser()
+        assert parser.parse_args(["--send-report"]).send_report is True
+        assert parser.parse_args(["--sync-peers"]).sync_peers is True
+
     def test_mutually_exclusive(self):
         """Passing two mutually exclusive flags should raise SystemExit."""
         parser = _build_arg_parser()

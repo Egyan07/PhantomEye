@@ -797,3 +797,152 @@ class TestEventsApi:
 
         status, _, raw = _request(server, "GET", "/api/events")
         assert len(json.loads(raw)["events"]) == 1
+
+
+class TestFeatureApis:
+    def _token(self, httpd):
+        status, _, raw = _request(httpd, "GET", "/")
+        assert status == 200
+        match = re.search(r'name="phantom-token" content="([^"]+)"', raw.decode("utf-8"))
+        assert match
+        return match.group(1)
+
+    def test_settings_validation_new_options(self, server, monkeypatch):
+        token = self._token(server)
+
+        status, _, _ = _request(
+            server,
+            "POST",
+            "/api/settings",
+            body={"webhook_enabled": True, "webhook_url": ""},
+            token=token,
+        )
+        assert status == 400
+
+        monkeypatch.delenv("PHANTOMEYE_VT_API_KEY", raising=False)
+        status, _, _ = _request(
+            server,
+            "POST",
+            "/api/settings",
+            body={"virustotal_enabled": True},
+            token=token,
+        )
+        assert status == 400
+
+        status, _, _ = _request(
+            server,
+            "POST",
+            "/api/settings",
+            body={"multi_machine_enabled": True, "shared_alerts_dir": ""},
+            token=token,
+        )
+        assert status == 400
+
+        status, _, _ = _request(
+            server,
+            "POST",
+            "/api/settings",
+            body={"report_enabled": True, "email_enabled": False},
+            token=token,
+        )
+        assert status == 400
+
+        status, _, raw = _request(
+            server,
+            "POST",
+            "/api/settings",
+            body={"webhook_enabled": True, "webhook_url": "https://hooks.slack.com/services/T/B/X"},
+            token=token,
+        )
+        assert status == 200
+        data = json.loads(raw)
+        assert data["settings"]["webhook_enabled"] is True
+        assert data["settings"]["webhook_url"].startswith("https://hooks.slack.com/")
+
+    def test_events_filters_and_saved_searches(self, env, server):
+        conn = sqlite3.connect(str(env))
+        try:
+            now = time.strftime("%Y-%m-%d %H:%M:%S")
+            conn.executemany(
+                "INSERT INTO events (timestamp, log, record_id, event_id, provider, level, computer, message) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (now, "Security", 1, 4688, "p", "Error", "PC1", "recent security error"),
+                    (now, "System", 2, 1, "p", "Information", "PC1", "recent system info"),
+                    ("2020-01-01 00:00:00", "Security", 3, 4688, "p", "Error", "PC1", "old security error"),
+                ],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        status, _, raw = _request(server, "GET", "/api/events?log=Security&level=Error&hours=24&q=recent")
+        assert status == 200
+        data = json.loads(raw)
+        assert len(data["events"]) == 1
+        assert data["events"][0]["message"] == "recent security error"
+        assert data["searches"] == []
+
+        token = self._token(server)
+        payload = {"name": "Security errors", "q": "recent", "log": "Security", "level": "Error", "hours": 24}
+        status, _, _ = _request(server, "POST", "/api/events/searches", body=payload)
+        assert status == 403
+        status, _, raw = _request(server, "POST", "/api/events/searches", body=payload, token=token)
+        assert status == 200
+        assert json.loads(raw)["saved"]["name"] == "Security errors"
+
+        status, _, raw = _request(server, "GET", "/api/events?log=Security&level=Error&hours=24&q=recent")
+        assert [s["name"] for s in json.loads(raw)["searches"]] == ["Security errors"]
+
+        status, _, raw = _request(server, "DELETE", "/api/events/searches?name=Security%20errors", token=token)
+        assert status == 200
+        assert json.loads(raw)["removed"] is True
+
+    def test_machines_api_sync_and_list(self, env, server, tmp_path):
+        status, _, raw = _request(server, "GET", "/api/machines")
+        assert status == 200
+        assert json.loads(raw)["enabled"] is False
+
+        token = self._token(server)
+        status, _, _ = _request(server, "POST", "/api/machines/sync", body={})
+        assert status == 403
+        shared = tmp_path / "shared_alerts"
+        status, _, raw = _request(
+            server,
+            "POST",
+            "/api/settings",
+            body={"multi_machine_enabled": True, "shared_alerts_dir": str(shared)},
+            token=token,
+        )
+        assert status == 200
+
+        status, _, raw = _request(server, "POST", "/api/machines/sync", body={}, token=token)
+        assert status == 200
+        result = json.loads(raw)
+        assert result["enabled"] is True
+        assert result["synced"] == 1
+        assert len(result["machines"]) == 1
+
+        status, _, raw = _request(server, "GET", "/api/machines")
+        data = json.loads(raw)
+        assert data["enabled"] is True
+        assert len(data["alerts"]) == 1
+        assert data["alerts"][0]["ioc_value"] == "1.2.3.4"
+
+    def test_lookup_api_uses_virustotal_enrichment(self, server, monkeypatch):
+        from phantomeye.core import settings
+
+        settings.set_values({"virustotal_enabled": True})
+        monkeypatch.setenv("PHANTOMEYE_VT_API_KEY", "key")
+        calls = []
+
+        def fake_enrich(result):
+            calls.append(result["value"])
+            return {**result, "virustotal": {"found": True, "malicious": 2}}
+
+        monkeypatch.setattr("phantomeye.server.webapp.enrich_with_virustotal", fake_enrich)
+        status, _, raw = _request(server, "GET", "/api/lookup?value=1.2.3.4")
+        assert status == 200
+        data = json.loads(raw)
+        assert data["virustotal"]["malicious"] == 2
+        assert calls == ["1.2.3.4"]

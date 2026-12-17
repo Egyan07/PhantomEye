@@ -56,7 +56,9 @@ main controls are:
   safe characters; custom feed URLs must be `http` or `https` without embedded
   credentials, whitespace, or control characters.
 - **Credentials:** the SMTP password comes from `PHANTOMEYE_EMAIL_PASSWORD`
-  and is never stored in the database, `phantomeye/core/config.py`, logs, or the web UI. SMTP
+  and is never stored in the database, `phantomeye/core/config.py`, logs, or the web UI. The
+  optional VirusTotal key (`PHANTOMEYE_VT_API_KEY`) and webhook URL
+  (`PHANTOMEYE_WEBHOOK_URL`) follow the same environment-variable rule. SMTP
   uses TLS with certificate verification.
 - **Supply chain:** runtime uses the Python standard library only. Dev
   dependencies are in `requirements.txt`, checked weekly by Dependabot and by

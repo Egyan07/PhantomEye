@@ -78,6 +78,11 @@ def is_private_ip(ip: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def is_valid_hash(value: str) -> bool:
+    """Return True for an MD5, SHA-1, or SHA-256 hex file hash."""
+    return bool(re.fullmatch(r"(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", value.strip()))
+
+
 def is_valid_domain(domain: str) -> bool:
     """
     Return True for a syntactically plausible domain name.
@@ -134,6 +139,23 @@ def is_whitelisted(value: str, ioc_type: str) -> bool:
             if value == wl or value.endswith("." + wl):
                 return True
     return False
+
+
+def is_valid_webhook_url(url: str) -> bool:
+    """Return True for a plain http(s) webhook URL with no embedded credentials."""
+    url = (url or "").strip()
+    if not url or len(url) > 2048 or any(ord(c) < 32 for c in url):
+        return False
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return (
+        parsed.scheme in ("http", "https")
+        and bool(parsed.hostname)
+        and parsed.username is None
+        and parsed.password is None
+    )
 
 
 def is_admin() -> bool:

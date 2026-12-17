@@ -155,15 +155,34 @@ def _event_dict(row: tuple) -> dict:
     }
 
 
-def list_events(limit: int = 200, query: str = "") -> list[dict]:
-    """Return recent events, newest first. Optional text filter."""
+def list_events(
+    limit: int = 200,
+    query: str = "",
+    log_name: str = "",
+    level: str = "",
+    hours: int | None = None,
+) -> list[dict]:
+    """Return recent events, newest first. Optional text, log, level, and age filters."""
     limit = max(1, min(int(limit), 500))
     sql = "SELECT id, timestamp, log, event_id, provider, level, computer, message FROM events"
+    clauses: list[str] = []
     params: list = []
     if query:
         like = f"%{query}%"
-        sql += " WHERE log LIKE ? OR provider LIKE ? OR level LIKE ? OR computer LIKE ? OR message LIKE ?"
+        clauses.append("(log LIKE ? OR provider LIKE ? OR level LIKE ? OR computer LIKE ? OR message LIKE ?)")
         params.extend([like] * 5)
+    if log_name:
+        clauses.append("log = ? COLLATE NOCASE")
+        params.append(log_name)
+    if level:
+        clauses.append("level = ? COLLATE NOCASE")
+        params.append(level)
+    if hours:
+        cutoff = (datetime.now() - timedelta(hours=int(hours))).strftime(_TIME_FMT)
+        clauses.append("timestamp >= ?")
+        params.append(cutoff)
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
     sql += " ORDER BY timestamp DESC, id DESC LIMIT ?"
     params.append(limit)
     try:

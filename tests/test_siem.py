@@ -154,3 +154,31 @@ class TestTimeline:
         from phantomeye.detection import siem
 
         assert siem.events_around_alert({"timestamp": "bad", "ioc_value": "1.2.3.4"}) == []
+
+
+class TestEventFilters:
+    def test_log_level_and_hours(self, env):
+        from phantomeye.detection import siem
+
+        conn = sqlite3.connect(str(env))
+        try:
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            rows = [
+                (now, "Security", 1, 4688, "p", "Error", "PC1", "recent security error"),
+                (now, "System", 2, 1, "p", "Information", "PC1", "recent system info"),
+                ("2020-01-01 00:00:00", "Security", 3, 4688, "p", "Error", "PC1", "old security error"),
+            ]
+            conn.executemany(
+                "INSERT INTO events (timestamp, log, record_id, event_id, provider, level, computer, message) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        assert len(siem.list_events(log_name="Security")) == 2
+        assert len(siem.list_events(level="Error", hours=24)) == 1
+        filtered = siem.list_events(log_name="Security", level="Error", hours=24)
+        assert len(filtered) == 1
+        assert filtered[0]["message"] == "recent security error"
+        assert siem.list_events(query="system")[0]["message"] == "recent system info"

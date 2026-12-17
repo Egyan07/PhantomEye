@@ -26,6 +26,8 @@
 #     --scan                    : headless firewall + DNS scan (scheduled task)
 #     --monitor                 : headless live connection monitor (logon task)
 #     --collect-events          : collect Windows Event Log / Sysmon events (scheduled task)
+#     --send-report             : email an HTML summary of recent alerts (scheduled task)
+#     --sync-peers              : share recent alerts through a shared folder (scheduled task)
 #     --lookup <ioc>            : check one IP, domain, or URL
 #     --check                   : config, database, and feed health check
 #     --doctor                  : detailed diagnostics (Python, admin, DB, feeds, monitor, tasks)
@@ -39,6 +41,7 @@
 
 import argparse
 import contextlib
+import os
 import sys
 import traceback
 
@@ -84,6 +87,16 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--collect-events",
         action="store_true",
         help="Collect recent Windows Event Log / Sysmon events into SQLite",
+    )
+    group.add_argument(
+        "--send-report",
+        action="store_true",
+        help="Email an HTML summary of recent alerts",
+    )
+    group.add_argument(
+        "--sync-peers",
+        action="store_true",
+        help="Publish recent alerts to the shared multi-machine folder",
     )
     group.add_argument("--version", action="store_true", help="Print version and exit")
     group.add_argument("--check", action="store_true", help="Validate config, DB connectivity, and feed health")
@@ -153,7 +166,9 @@ def main() -> None:
 
     elif args.lookup:
         load_ioc_cache()
-        result = lookup_ioc(args.lookup)
+        from phantomeye.intel.virustotal import enrich_with_virustotal
+
+        result = enrich_with_virustotal(lookup_ioc(args.lookup))
         print(format_lookup_result(result))
 
     elif args.collect_events:
@@ -162,6 +177,32 @@ def main() -> None:
 
         result = collect_and_store(callback=print)
         print(f"Event collection complete: {result['new']} new of {result['collected']} read.")
+
+    elif args.send_report:
+        log.info("Mode: --send-report")
+        from phantomeye.intel.reports import send_report_email
+
+        result = send_report_email()
+        if result.get("sent"):
+            print(f"Report sent: {result['alerts']} alert(s) in the last {result['hours']} hours.")
+        else:
+            print(f"Report not sent: {result.get('reason', 'unknown error')}")
+
+    elif args.sync_peers:
+        log.info("Mode: --sync-peers")
+        from phantomeye.intel.machines import sync_peers
+
+        result = sync_peers()
+        if not result.get("enabled"):
+            print("Multi-machine sync is disabled in Settings.")
+        elif result.get("error"):
+            print(f"Sync failed: {result['error']}")
+            sys.exit(1)
+        else:
+            print(
+                f"Synced {result.get('synced', 0)} local alert(s); "
+                f"{len(result.get('machines', []))} machine(s) visible in the shared folder."
+            )
 
 
 def _scheduled_task_exists(task_name: str) -> bool:
@@ -178,6 +219,31 @@ def _scheduled_task_exists(task_name: str) -> bool:
         return result.returncode == 0
     except Exception:
         return False
+
+
+def _sysmon_status() -> tuple[bool, bool]:
+    """Return (installed, running) for the optional Sysmon service."""
+    import subprocess
+
+    if os.name != "nt":
+        return False, False
+    try:
+        result = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "$s = Get-Service -Name Sysmon -ErrorAction SilentlyContinue; if ($s) { $s.Status.ToString() }",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except Exception:
+        return False, False
+    status = (result.stdout or "").strip().lower()
+    return bool(status), status == "running"
 
 
 def _run_check() -> None:
@@ -314,6 +380,8 @@ def _run_diagnostics(detailed: bool = False) -> None:
                 "PhantomEye Morning Scan",
                 "PhantomEye Monitor",
                 "PhantomEye Events",
+                "PhantomEye Report",
+                "PhantomEye Sync",
             ):
                 if _scheduled_task_exists(task):
                     print(f"  [OK] Scheduled task: {task}")
@@ -322,6 +390,17 @@ def _run_diagnostics(detailed: bool = False) -> None:
                     issues.append(f"Task missing: {task}")
         else:
             print("  [SKIP] Scheduled tasks: Windows only")
+
+        if os.name == "nt":
+            sysmon_installed, sysmon_running = _sysmon_status()
+            if sysmon_running:
+                print("  [OK] Sysmon: installed and running")
+            elif sysmon_installed:
+                print("  [INFO] Sysmon: installed but not running")
+            else:
+                print("  [INFO] Sysmon: not installed (optional)")
+        else:
+            print("  [SKIP] Sysmon: Windows only")
 
         helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phantom_logscan.exe")
         if os.path.exists(helper):
@@ -337,6 +416,41 @@ def _run_diagnostics(detailed: bool = False) -> None:
                 issues.append("Email password missing")
         else:
             print("  [INFO] Email alerts: disabled (optional)")
+        if eff["report_enabled"]:
+            if os.environ.get("PHANTOMEYE_EMAIL_PASSWORD"):
+                print("  [OK] Scheduled report: enabled")
+            else:
+                print("  [WARN] Scheduled report: enabled but PHANTOMEYE_EMAIL_PASSWORD is not set")
+                issues.append("Report email password missing")
+        else:
+            print("  [INFO] Scheduled report: disabled (optional)")
+        if eff["webhook_enabled"]:
+            from phantomeye.core.utils import is_valid_webhook_url
+
+            webhook_url = os.environ.get("PHANTOMEYE_WEBHOOK_URL") or eff["webhook_url"]
+            if is_valid_webhook_url(webhook_url):
+                print("  [OK] Webhook alerts: configured")
+            else:
+                print("  [WARN] Webhook alerts: enabled but URL is missing or invalid")
+                issues.append("Webhook URL missing")
+        else:
+            print("  [INFO] Webhook alerts: disabled (optional)")
+        if eff["virustotal_enabled"]:
+            if os.environ.get("PHANTOMEYE_VT_API_KEY"):
+                print("  [OK] VirusTotal lookup: enabled, API key set")
+            else:
+                print("  [WARN] VirusTotal lookup: enabled but PHANTOMEYE_VT_API_KEY is not set")
+                issues.append("VirusTotal API key missing")
+        else:
+            print("  [INFO] VirusTotal lookup: disabled (optional)")
+        if eff["multi_machine_enabled"]:
+            if eff["shared_alerts_dir"]:
+                print(f"  [OK] Multi-machine view: shared folder {eff['shared_alerts_dir']}")
+            else:
+                print("  [WARN] Multi-machine view: enabled but shared folder is not set")
+                issues.append("Shared alerts folder missing")
+        else:
+            print("  [INFO] Multi-machine view: disabled (optional)")
         print(
             f"  [INFO] Settings: machine={eff['admin_pc']}, web port={eff['web_port']}, "
             f"monitor interval={eff['connection_monitor_seconds']}s"

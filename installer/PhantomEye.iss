@@ -1,9 +1,9 @@
 ; PhantomEye Inno Setup installer (unsigned).
 ; Build with build_installer.bat or:
-;   ISCC.exe /DMyAppVersion=2.2.0 installer\PhantomEye.iss
+;   ISCC.exe /DMyAppVersion=2.2.1 installer\PhantomEye.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.2.0"
+  #define MyAppVersion "2.2.1"
 #endif
 
 #define MyAppName "PhantomEye"
@@ -68,6 +68,8 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Feed Updat
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Morning Scan"" /F"; Flags: runhidden; RunOnceId: "DeleteMorningScan"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Monitor"" /F"; Flags: runhidden; RunOnceId: "DeleteMonitor"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Events"" /F"; Flags: runhidden; RunOnceId: "DeleteEvents"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Report"" /F"; Flags: runhidden; RunOnceId: "DeleteReport"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Sync"" /F"; Flags: runhidden; RunOnceId: "DeleteSync"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\__pycache__"
@@ -128,6 +130,8 @@ begin
     CreateTask('PhantomEye Morning Scan', PyCmd + ' \"' + AppDir + '\main.py\" --scan', '/SC DAILY /ST 06:00');
     CreateTask('PhantomEye Monitor', PyW + ' \"' + AppDir + '\main.py\" --monitor', '/SC ONLOGON');
     CreateTask('PhantomEye Events', PyCmd + ' \"' + AppDir + '\main.py\" --collect-events', '/SC MINUTE /MO 15');
+    CreateTask('PhantomEye Report', PyCmd + ' \"' + AppDir + '\main.py\" --send-report', '/SC DAILY /ST 07:00');
+    CreateTask('PhantomEye Sync', PyCmd + ' \"' + AppDir + '\main.py\" --sync-peers', '/SC MINUTE /MO 15');
   end;
 end;
 

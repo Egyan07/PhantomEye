@@ -210,6 +210,8 @@ class TestDiagnostics:
         assert parser.parse_args(["--doctor"]).doctor is True
         assert parser.parse_args(["--backup"]).backup is True
         assert parser.parse_args(["--restore", "backup.db"]).restore == "backup.db"
+        assert parser.parse_args(["--send-report"]).send_report is True
+        assert parser.parse_args(["--sync-peers"]).sync_peers is True
 
     def test_check_healthy_exits_zero(self, env, capsys):
         import main
@@ -245,6 +247,26 @@ class TestDiagnostics:
         assert "Python" in out
         assert "Live monitor: running" in out
         assert "All checks passed." in out
+
+    def test_doctor_reports_sysmon_status(self, env, monkeypatch, capsys):
+        import main
+        from phantomeye.core import utils
+        from phantomeye.detection import monitor
+
+        _mark_feeds_healthy(env["db_path"])
+        env["firewall_log"].write_text("# empty\n", encoding="utf-8")
+        monkeypatch.setattr(utils, "is_admin", lambda: True)
+        monkeypatch.setattr(main, "_scheduled_task_exists", lambda name: True)
+        monkeypatch.setattr(main, "_sysmon_status", lambda: (True, True))
+        monkeypatch.setattr(
+            monitor,
+            "get_monitor_status",
+            lambda: {"running": True, "scanned_at": "2026-01-01 00:00:00", "count": 1, "threats": 0},
+        )
+        with pytest.raises(SystemExit) as exc:
+            main._run_diagnostics(detailed=True)
+        assert exc.value.code == 0
+        assert "Sysmon: installed and running" in capsys.readouterr().out
 
     def test_doctor_flags_missing_monitor(self, env, monkeypatch, capsys):
         import main

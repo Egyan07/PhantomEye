@@ -34,7 +34,12 @@ from phantomeye.core.config import (
 from phantomeye.core.custom_feeds import add_custom_feed, load_custom_feeds, remove_custom_feed
 from phantomeye.core.database import add_allowlist, init_database, list_allowlist, remove_allowlist
 from phantomeye.core.logger import log
-from phantomeye.core.utils import is_admin, is_valid_domain, is_valid_ip
+from phantomeye.core.utils import (
+    is_admin,
+    is_valid_domain,
+    is_valid_ip,
+    is_valid_webhook_url,
+)
 from phantomeye.detection import siem
 from phantomeye.detection.monitor import (
     external_monitor_active,
@@ -46,6 +51,7 @@ from phantomeye.detection.monitor import (
     stop_background_monitor,
 )
 from phantomeye.detection.scanner import analyse_email_headers, scan_dns_cache, scan_firewall_logs
+from phantomeye.intel import machines
 from phantomeye.intel.feeds import (
     check_stale_feeds,
     feeds_loaded,
@@ -55,6 +61,7 @@ from phantomeye.intel.feeds import (
 )
 from phantomeye.intel.lookup import lookup_ioc
 from phantomeye.intel.reports import _build_html
+from phantomeye.intel.virustotal import enrich_with_virustotal
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 TOKEN = secrets.token_urlsafe(24)
@@ -436,6 +443,8 @@ def _settings_payload() -> dict:
         "firewall_log": fw,
         "admin": is_admin(),
         "email_password_set": bool(os.environ.get("PHANTOMEYE_EMAIL_PASSWORD")),
+        "virustotal_key_set": bool(os.environ.get("PHANTOMEYE_VT_API_KEY")),
+        "webhook_url_set": bool(os.environ.get("PHANTOMEYE_WEBHOOK_URL") or eff["webhook_url"]),
     }
     return {
         "settings": eff,
@@ -461,7 +470,14 @@ def _validate_settings_body(body: dict) -> tuple[dict, str | None]:
             return {}, "Web port must be a number from 1024 to 65535."
         updates["web_port"] = value
 
-    for key in ("connection_monitor_enabled", "email_enabled"):
+    for key in (
+        "connection_monitor_enabled",
+        "email_enabled",
+        "report_enabled",
+        "webhook_enabled",
+        "virustotal_enabled",
+        "multi_machine_enabled",
+    ):
         if key in body:
             value = body[key]
             if not isinstance(value, bool):
@@ -499,6 +515,24 @@ def _validate_settings_body(body: dict) -> tuple[dict, str | None]:
             return {}, "SMTP port must be a number from 1 to 65535."
         updates["email_smtp_port"] = value
 
+    if "webhook_url" in body:
+        value = body["webhook_url"]
+        if not isinstance(value, str) or len(value.strip()) > 2048:
+            return {}, "Webhook URL is invalid (max 2048 characters)."
+        value = value.strip()
+        if value and not is_valid_webhook_url(value):
+            return {}, "Webhook URL must be a valid http(s) URL without embedded credentials."
+        updates["webhook_url"] = value
+
+    if "shared_alerts_dir" in body:
+        value = body["shared_alerts_dir"]
+        if not isinstance(value, str) or len(value.strip()) > 260:
+            return {}, "Shared alerts folder path is invalid (max 260 characters)."
+        value = value.strip()
+        if any(ord(c) < 32 for c in value):
+            return {}, "Shared alerts folder path contains control characters."
+        updates["shared_alerts_dir"] = value
+
     if "firewall_log" in body:
         value = body["firewall_log"]
         if not isinstance(value, str) or not value.strip() or len(value.strip()) > 260:
@@ -523,6 +557,15 @@ def _validate_settings_body(body: dict) -> tuple[dict, str | None]:
             return {}, "Enter a valid SMTP server before enabling email."
         if not os.environ.get("PHANTOMEYE_EMAIL_PASSWORD"):
             return {}, "Set PHANTOMEYE_EMAIL_PASSWORD in Windows before enabling email alerts."
+    if merged.get("report_enabled") and not merged["email_enabled"]:
+        return {}, "Enable email alerts before enabling the scheduled report."
+    webhook_url = os.environ.get("PHANTOMEYE_WEBHOOK_URL") or merged.get("webhook_url", "")
+    if merged.get("webhook_enabled") and not is_valid_webhook_url(webhook_url):
+        return {}, "Enter a valid http(s) webhook URL before enabling webhook alerts."
+    if merged.get("virustotal_enabled") and not os.environ.get("PHANTOMEYE_VT_API_KEY"):
+        return {}, "Set PHANTOMEYE_VT_API_KEY in Windows before enabling VirusTotal lookup."
+    if merged.get("multi_machine_enabled") and not merged.get("shared_alerts_dir", "").strip():
+        return {}, "Enter a shared folder path before enabling multi-machine alerts."
     return updates, None
 
 
@@ -739,6 +782,11 @@ def api_lookup(query: dict) -> tuple[int, dict]:
     labels = _feed_labels()
     for match in result.get("matches", []):
         match["source_label"] = labels.get(match.get("source", ""), match.get("source", ""))
+    try:
+        result = enrich_with_virustotal(result)
+    except Exception as e:
+        log.warning("VirusTotal enrichment failed: %s", e)
+        result["virustotal"] = {"error": str(e)}
     return 200, result
 
 
@@ -898,6 +946,89 @@ def api_events_collect() -> tuple[int, dict]:
     if not _start_job("collect_events", work):
         return 409, {"error": "Another job is already running."}
     return 200, {"started": True, "kind": "collect_events"}
+
+
+_EVENT_SEARCH_MAX = 20
+
+
+def _event_searches() -> list[dict]:
+    raw = settings.get("event_saved_searches", [])
+    if not isinstance(raw, list):
+        return []
+    result = []
+    for item in raw[:_EVENT_SEARCH_MAX]:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()[:60]
+        if not name:
+            continue
+        try:
+            hours = max(0, min(int(item.get("hours") or 0), 8760))
+        except (TypeError, ValueError):
+            hours = 0
+        result.append(
+            {
+                "name": name,
+                "q": str(item.get("q") or "")[:100],
+                "log": str(item.get("log") or "")[:60],
+                "level": str(item.get("level") or "")[:60],
+                "hours": hours,
+            }
+        )
+    return result
+
+
+def api_event_search_save(body: dict) -> tuple[int, dict]:
+    name = str(body.get("name") or "").strip()
+    if not name or len(name) > 60:
+        return 400, {"error": "Saved search name must be 1-60 characters."}
+    q = str(body.get("q") or "").strip()
+    log_name = str(body.get("log") or "").strip()
+    level = str(body.get("level") or "").strip()
+    if len(q) > 100 or len(log_name) > 60 or len(level) > 60:
+        return 400, {"error": "Search filters are too long."}
+    try:
+        hours = int(body.get("hours") or 0)
+    except (TypeError, ValueError):
+        return 400, {"error": "Search time range must be a number of hours."}
+    if hours < 0 or hours > 8760:
+        return 400, {"error": "Search time range is out of range."}
+    searches = [s for s in _event_searches() if s["name"].lower() != name.lower()]
+    if len(searches) >= _EVENT_SEARCH_MAX:
+        return 400, {"error": f"Maximum {_EVENT_SEARCH_MAX} saved searches."}
+    item = {"name": name, "q": q, "log": log_name, "level": level, "hours": hours}
+    searches.append(item)
+    searches.sort(key=lambda s: s["name"].lower())
+    settings.set_values({"event_saved_searches": searches})
+    _activity_add(f"Saved event search: {name}", "ok")
+    return 200, {"searches": searches, "saved": item}
+
+
+def api_event_search_delete(name: str) -> tuple[int, dict]:
+    name = str(name or "").strip()
+    if not name:
+        return 400, {"error": "Search name is required."}
+    searches = _event_searches()
+    kept = [s for s in searches if s["name"].lower() != name.lower()]
+    removed = len(kept) != len(searches)
+    if removed:
+        settings.set_values({"event_saved_searches": kept})
+        _activity_add(f"Removed saved event search: {name}", "dim")
+    return 200, {"searches": kept, "removed": removed}
+
+
+def api_machines_sync() -> tuple[int, dict]:
+    result = machines.sync_peers()
+    if not result.get("enabled"):
+        return 400, {"error": "Multi-machine sync is disabled in Settings."}
+    if result.get("error"):
+        return 400, {"error": result["error"]}
+    _activity_add(
+        f"Machine sync: shared {result.get('synced', 0)} local alert(s), "
+        f"{len(result.get('machines', []))} machine(s) visible",
+        "ok",
+    )
+    return 200, result
 
 
 def api_connections_scan() -> tuple[int, dict]:
@@ -1181,12 +1312,44 @@ class PhantomHandler(BaseHTTPRequestHandler):
                 self._json(200, {"alerts": alerts, "limit": limit, "total": len(alerts)})
             elif path == "/api/events":
                 try:
-                    limit = min(int((query.get("limit") or [200])[0]), 500)
+                    limit = max(1, min(int((query.get("limit") or [200])[0]), 500))
                 except ValueError:
                     limit = 200
-                q = (query.get("q") or [""])[0].strip()
-                events = siem.list_events(limit=limit, query=q)
-                self._json(200, {"events": events, "total": len(events), "stats": siem.event_stats()})
+                try:
+                    hours = max(0, int((query.get("hours") or [0])[0]))
+                except ValueError:
+                    hours = 0
+                filters = {
+                    "q": (query.get("q") or [""])[0].strip(),
+                    "log": (query.get("log") or [""])[0].strip(),
+                    "level": (query.get("level") or [""])[0].strip(),
+                    "hours": hours,
+                }
+                events = siem.list_events(
+                    limit=limit,
+                    query=filters["q"],
+                    log_name=filters["log"],
+                    level=filters["level"],
+                    hours=filters["hours"] or None,
+                )
+                self._json(
+                    200,
+                    {
+                        "events": events,
+                        "total": len(events),
+                        "stats": siem.event_stats(),
+                        "filters": filters,
+                        "searches": _event_searches(),
+                    },
+                )
+            elif path == "/api/machines":
+                try:
+                    limit = max(1, min(int((query.get("limit") or [500])[0]), 2000))
+                except ValueError:
+                    limit = 500
+                data = machines.list_peer_alerts(limit=limit)
+                data["total"] = len(data.get("alerts", []))
+                self._json(200, data)
             elif path == "/api/events/correlate":
                 try:
                     alert_id = int((query.get("alert_id") or ["0"])[0])
@@ -1287,6 +1450,12 @@ class PhantomHandler(BaseHTTPRequestHandler):
             elif path == "/api/events/collect":
                 status, payload = api_events_collect()
                 self._json(status, payload)
+            elif path == "/api/events/searches":
+                status, payload = api_event_search_save(body)
+                self._json(status, payload)
+            elif path == "/api/machines/sync":
+                status, payload = api_machines_sync()
+                self._json(status, payload)
             elif path == "/api/feeds/custom":
                 status, payload = api_add_custom_feed(body)
                 self._json(status, payload)
@@ -1342,6 +1511,10 @@ class PhantomHandler(BaseHTTPRequestHandler):
                 value = (query.get("value") or [""])[0]
                 ioc_type = (query.get("type") or query.get("ioc_type") or [""])[0]
                 status, payload = api_allowlist_remove(value, ioc_type)
+                self._json(status, payload)
+            elif path == "/api/events/searches":
+                name = (query.get("name") or [""])[0]
+                status, payload = api_event_search_delete(name)
                 self._json(status, payload)
             else:
                 self._json(404, {"error": "Not found"})

@@ -3,7 +3,7 @@
   "use strict";
 
   const TOKEN = document.querySelector('meta[name="phantom-token"]').content;
-  const VIEWS = ["overview", "lookup", "email", "alerts", "feeds", "connections", "events", "settings", "about"];
+  const VIEWS = ["overview", "lookup", "email", "alerts", "feeds", "connections", "events", "machines", "settings", "about"];
   const PAGE_TITLES = {
     overview: "Threat overview",
     lookup: "IP / Domain Lookup",
@@ -12,6 +12,7 @@
     feeds: "Feed Status",
     connections: "Connection Monitor",
     events: "Event Timeline",
+    machines: "Machines",
     settings: "Settings",
     about: "About",
   };
@@ -804,6 +805,32 @@
         '<div class="kv-item"><div class="k">AS number</div><div class="v mono">' + esc(geo.as_number) + "</div></div>" +
         "</div></div>"
       : "";
+    const vt = result.virustotal;
+    let vtHtml = "";
+    if (vt) {
+      if (vt.error) {
+        vtHtml = '<div class="section-pad"><div class="section-title">VirusTotal</div><div class="note-box">' + esc(vt.error) + "</div></div>";
+      } else if (vt.found) {
+        vtHtml =
+          '<div class="section-pad"><div class="section-title">VirusTotal <span class="card-meta">external · indicator sent to virustotal.com</span></div>' +
+          '<div class="kv-grid" style="padding:0">' +
+          '<div class="kv-item"><div class="k">Malicious</div><div class="v mono">' + esc(vt.malicious) + "</div></div>" +
+          '<div class="kv-item"><div class="k">Suspicious</div><div class="v mono">' + esc(vt.suspicious) + "</div></div>" +
+          '<div class="kv-item"><div class="k">Harmless</div><div class="v mono">' + esc(vt.harmless) + "</div></div>" +
+          '<div class="kv-item"><div class="k">Undetected</div><div class="v mono">' + esc(vt.undetected) + "</div></div>" +
+          "</div>" +
+          (vt.link
+            ? '<div style="margin-top:10px"><a class="card-link" href="' + esc(vt.link) + '" target="_blank" rel="noopener noreferrer">Open on VirusTotal ' + icon("link", 12) + "</a></div>"
+            : "") +
+          "</div>";
+      } else {
+        vtHtml =
+          '<div class="section-pad"><div class="section-title">VirusTotal</div><div class="note-box">' +
+          esc(vt.note || "No VirusTotal report found for this indicator.") +
+          (vt.link ? '<div style="margin-top:8px"><a class="card-link" href="' + esc(vt.link) + '" target="_blank" rel="noopener noreferrer">Open on VirusTotal ' + icon("link", 12) + "</a></div>" : "") +
+          "</div></div>";
+      }
+    }
 
     const verdictClass = found && !allowlisted ? "malicious" : "clean";
     const verdictTitle = allowlisted
@@ -835,7 +862,7 @@
       (allowAction
         ? '<div class="section-pad" style="display:flex;justify-content:flex-end;padding-top:10px;padding-bottom:0">' + allowAction + "</div>"
         : "") +
-      kv + matchesHtml + geoHtml +
+      kv + matchesHtml + geoHtml + vtHtml +
       (feedNotes.length ? '<div class="section-pad"><div class="note-box">' + feedNotes.map(esc).join("<br>") + "</div></div>" : "") +
       "</section>"
     );
@@ -916,17 +943,18 @@
       '<div class="sub">Check one indicator against every loaded feed. IPs on a match include geolocation.</div></div></div>' +
       '<section class="card" style="margin-bottom:14px"><div class="card-body">' +
       '<form class="input-row" id="lookup-form">' +
-      '<input class="input" id="lookup-input" type="text" placeholder="IP address, domain, or full URL — e.g. 185.234.1.1" autocomplete="off" spellcheck="false" style="height:38px;font-size:12.5px">' +
+      '<input class="input" id="lookup-input" type="text" placeholder="IP address, domain, URL, or file hash — e.g. 185.234.1.1" autocomplete="off" spellcheck="false" style="height:38px;font-size:12.5px">' +
       '<button class="btn btn-primary" id="lookup-btn" type="submit">' + icon("search", 14) + " Look up</button></form>" +
       '<div class="chips"><button class="chip-btn" type="button" data-example="8.8.8.8">8.8.8.8</button>' +
       '<button class="chip-btn" type="button" data-example="example.com">example.com</button>' +
       '<button class="chip-btn" type="button" data-example="https://example.com/file">https://example.com/file</button></div>' +
+      '<div class="note-box" style="margin-top:10px">Optional VirusTotal lookup is off by default. When enabled in Settings, looked-up IPs, domains, and file hashes are sent to virustotal.com.</div>' +
       "</div></section>" +
       '<div id="lookup-result">' +
       (state.lookupResult
         ? renderLookupResultHtml(state.lookupResult)
         : '<section class="card" style="margin-bottom:14px">' +
-          emptyState("search", "No lookup yet", "Enter an IP address, domain, or URL above, or pick an example. Results show the verdict and every feed that matches.") +
+          emptyState("search", "No lookup yet", "Enter an IP address, domain, hash, or URL above, or pick an example. Results show the verdict and every feed that matches.") +
           "</section>") +
       "</div>" +
       '<section class="card"><div class="card-head"><span class="card-title">Bulk lookup</span><span class="card-meta">up to 500 lines</span></div>' +
@@ -1618,10 +1646,21 @@
     const view = $("#view");
     view.innerHTML =
       '<div class="page-head"><div><h1>Event Timeline</h1>' +
-      '<div class="sub">Local Windows Event Log and optional Sysmon events stored in SQLite. Open Timeline on an alert to see nearby events.</div></div></div>' +
-      '<div class="toolbar">' +
+      '<div class="sub">Local Windows Event Log and optional Sysmon events stored in SQLite. Filter by log, level, or time; save searches for reuse. Open Timeline on an alert to see nearby events.</div></div></div>' +
+      '<div class="toolbar" style="flex-wrap:wrap">' +
       '<div class="search-inline">' + icon("search", 13) +
       '<input id="events-search" type="text" placeholder="Filter events…" aria-label="Filter events"></div>' +
+      '<select class="input" id="events-log" aria-label="Filter by log" style="width:auto;height:32px;padding:0 8px;font-size:11.5px">' +
+      '<option value="">All logs</option><option value="System">System</option><option value="Application">Application</option>' +
+      '<option value="Security">Security</option><option value="Microsoft-Windows-Sysmon/Operational">Sysmon</option></select>' +
+      '<select class="input" id="events-level" aria-label="Filter by level" style="width:auto;height:32px;padding:0 8px;font-size:11.5px">' +
+      '<option value="">All levels</option><option value="Error">Error</option><option value="Warning">Warning</option><option value="Information">Information</option></select>' +
+      '<select class="input" id="events-hours" aria-label="Filter by time" style="width:auto;height:32px;padding:0 8px;font-size:11.5px">' +
+      '<option value="0">All time</option><option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="168">Last 7 days</option></select>' +
+      '<select class="input" id="events-saved" aria-label="Saved searches" style="width:auto;height:32px;padding:0 8px;font-size:11.5px">' +
+      '<option value="">Saved searches…</option></select>' +
+      '<button class="btn btn-ghost btn-sm" id="events-save" type="button">' + icon("plus", 13) + " Save search</button>" +
+      '<button class="btn btn-ghost btn-sm" id="events-delete" type="button" title="Delete selected saved search" aria-label="Delete selected saved search" disabled>' + icon("trash", 13) + "</button>" +
       '<button class="btn btn-primary btn-sm" id="events-collect" type="button">' + icon("upload", 13) + " Collect events</button>" +
       '<button class="btn btn-ghost btn-sm" id="events-refresh" type="button">' + icon("refresh", 13) + " Refresh</button>" +
       '<span class="spacer"></span><span class="card-meta" id="events-summary"></span></div>' +
@@ -1630,12 +1669,22 @@
       '<tbody id="events-body">' + loadingTableRow(6, "Loading events…") + "</tbody></table></div></section>";
 
     let cache = [];
+    let searches = [];
+    let searchTimer = null;
     const search = $("#events-search", view);
+    const logSelect = $("#events-log", view);
+    const levelSelect = $("#events-level", view);
+    const hoursSelect = $("#events-hours", view);
+    const savedSelect = $("#events-saved", view);
+    const deleteSaved = $("#events-delete", view);
     const collectBtn = $("#events-collect", view);
 
     function rowsHtml(list) {
       if (!list.length) {
-        return '<tr><td colspan="6">' + emptyState("database", "No events yet", "Choose Collect events to read recent System, Application, Security, and Sysmon events.") + "</td></tr>";
+        const active = search.value.trim() || logSelect.value || levelSelect.value || Number(hoursSelect.value);
+        return '<tr><td colspan="6">' + (active
+          ? emptyState("search", "No matching events", "Try another search, log, level, or time range.")
+          : emptyState("database", "No events yet", "Choose Collect events to read recent System, Application, Security, and Sysmon events.")) + "</td></tr>";
       }
       return list.map(function (e) {
         const msg = String(e.message || "");
@@ -1649,32 +1698,100 @@
       }).join("");
     }
 
-    function applyFilter() {
-      const q = search.value.trim().toLowerCase();
-      const list = !q ? cache : cache.filter(function (e) {
-        return [e.timestamp, e.log, e.event_id, e.provider, e.level, e.computer, e.message].some(function (v) {
-          return String(v == null ? "" : v).toLowerCase().indexOf(q) >= 0;
-        });
-      });
-      $("#events-body", view).innerHTML = rowsHtml(list);
+    function renderSaved() {
+      savedSelect.innerHTML = '<option value="">Saved searches…</option>' +
+        searches.map(function (s) {
+          return '<option value="' + esc(s.name) + '">' + esc(s.name) + "</option>";
+        }).join("");
+      savedSelect.value = "";
+      deleteSaved.disabled = true;
     }
 
     async function loadEvents() {
       try {
-        const data = await api("/api/events?limit=300");
+        const params = new URLSearchParams();
+        params.set("limit", "300");
+        params.set("q", search.value.trim());
+        params.set("log", logSelect.value);
+        params.set("level", levelSelect.value);
+        params.set("hours", hoursSelect.value || "0");
+        const data = await api("/api/events?" + params.toString());
         cache = data.events || [];
-        applyFilter();
+        searches = data.searches || searches;
+        if (!searches.length || searches.length !== $$("option", savedSelect).length - 1) {
+          const selected = savedSelect.value;
+          renderSaved();
+          if (selected) savedSelect.value = selected;
+          deleteSaved.disabled = !savedSelect.value;
+        }
+        $("#events-body", view).innerHTML = rowsHtml(cache);
         const stats = data.stats || {};
         $("#events-summary", view).textContent =
-          fmtNumber(stats.total || cache.length) + " stored" +
+          fmtNumber(cache.length) + " shown · " + fmtNumber(stats.total) + " stored" +
           (stats.last_event ? " · newest " + timeAgo(stats.last_event) : "");
       } catch (e) {
         $("#events-body", view).innerHTML = '<tr><td colspan="6">' + emptyState("alert", "Could not load events", e.message) + "</td></tr>";
       }
     }
 
-    search.addEventListener("input", applyFilter);
+    search.addEventListener("input", function () {
+      window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(loadEvents, 250);
+    });
+    [logSelect, levelSelect, hoursSelect].forEach(function (sel) {
+      sel.addEventListener("change", loadEvents);
+    });
+    savedSelect.addEventListener("change", function () {
+      deleteSaved.disabled = !savedSelect.value;
+      const chosen = searches.find(function (s) { return s.name === savedSelect.value; });
+      if (!chosen) return;
+      search.value = chosen.q || "";
+      logSelect.value = chosen.log || "";
+      levelSelect.value = chosen.level || "";
+      hoursSelect.value = String(chosen.hours || 0);
+      loadEvents();
+    });
     $("#events-refresh", view).addEventListener("click", loadEvents);
+    $("#events-save", view).addEventListener("click", async function () {
+      const name = window.prompt("Name this search:", search.value.trim() || "My search");
+      if (!name || !name.trim()) return;
+      try {
+        await api("/api/events/searches", {
+          method: "POST",
+          body: {
+            name: name.trim(),
+            q: search.value.trim(),
+            log: logSelect.value,
+            level: levelSelect.value,
+            hours: Number(hoursSelect.value || 0),
+          },
+        });
+        toast("Saved search: " + name.trim());
+        await loadEvents();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
+    deleteSaved.addEventListener("click", async function () {
+      const name = savedSelect.value;
+      if (!name) return;
+      const ok = await confirmDialog({
+        title: "Delete saved search " + name + "?",
+        message: "The saved event filter will be removed. Events are not deleted.",
+        confirmLabel: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await api("/api/events/searches?name=" + encodeURIComponent(name), { method: "DELETE" });
+        toast("Removed saved search: " + name);
+        savedSelect.value = "";
+        deleteSaved.disabled = true;
+        await loadEvents();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
     collectBtn.addEventListener("click", async function () {
       setButtonLoading(collectBtn, true);
       try {
@@ -1697,6 +1814,90 @@
       }
     });
     await loadEvents();
+  }
+
+  // -------------------------------------------------------------------------
+  //   Machines (shared-folder multi-machine view)
+  // -------------------------------------------------------------------------
+
+  async function renderMachines() {
+    const view = $("#view");
+    view.innerHTML =
+      '<div class="page-head"><div><h1>Machines</h1>' +
+      '<div class="sub">Alerts shared by PCs through a shared folder. No server or account needed. Set the folder in Settings → Multi-machine alerts.</div></div></div>' +
+      '<div class="toolbar">' +
+      '<button class="btn btn-primary btn-sm" id="machines-sync" type="button">' + icon("refresh", 13) + " Sync now</button>" +
+      '<button class="btn btn-ghost btn-sm" id="machines-refresh" type="button">' + icon("refresh", 13) + " Refresh</button>" +
+      '<span class="spacer"></span><span class="card-meta" id="machines-summary"></span></div>' +
+      '<div id="machines-content">' + loadingRow("Loading machines…") + "</div>";
+
+    const syncBtn = $("#machines-sync", view);
+
+    async function loadMachines() {
+      try {
+        const data = await api("/api/machines?limit=300");
+        const content = $("#machines-content", view);
+        const summary = $("#machines-summary", view);
+        if (!data.enabled) {
+          syncBtn.disabled = true;
+          summary.textContent = "disabled";
+          content.innerHTML = '<section class="card"><div class="card-body">' +
+            emptyState("globe", "Multi-machine view is off", "Open Settings → Multi-machine alerts, tick the box, and enter a shared folder path. All PCs must use the same folder.") +
+            '<div style="text-align:center;padding-bottom:16px"><a class="btn btn-primary btn-sm" href="#/settings">Open Settings</a></div></div></section>';
+          return;
+        }
+        syncBtn.disabled = false;
+        const machines = data.machines || [];
+        const alerts = data.alerts || [];
+        summary.textContent = machines.length + " machine(s) · " + alerts.length + " alert(s)";
+        const machineRows = machines.length
+          ? machines.map(function (m) {
+              return "<tr><td><b>" + esc(m.machine) + "</b></td>" +
+                '<td class="mono">' + esc(fmtTime(m.last_alert || m.updated_at || "")) + "</td>" +
+                '<td class="mono">' + esc(m.alert_count) + "</td>" +
+                '<td class="mono">' + esc(m.updated_at ? fmtTime(m.updated_at) : "—") + "</td></tr>";
+            }).join("")
+          : '<tr><td colspan="4">' + emptyState("database", "No machines in the shared folder yet", "Click Sync now to publish this PC's alerts and load other PCs.") + "</td></tr>";
+        const alertRows = alerts.length
+          ? alerts.map(function (a) {
+              const sev = String(a.severity || "").toUpperCase();
+              const cls = sev === "CRITICAL" ? "crit" : sev === "HIGH" ? "high" : sev === "MEDIUM" ? "amber" : "neutral";
+              return "<tr><td class=\"mono\" style=\"white-space:nowrap\">" + esc(String(a.timestamp || "").slice(0, 19)) + "</td>" +
+                "<td><b>" + esc(a.machine || "") + "</b></td>" +
+                '<td><span class="badge ' + cls + '">' + esc(sev) + "</span></td>" +
+                "<td>" + esc(a.alert_type || "") + "</td>" +
+                '<td class="mono">' + esc(a.ioc_value || "") + "</td>" +
+                '<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(a.context || "") + '">' + esc(a.context || "") + "</td></tr>";
+            }).join("")
+          : '<tr><td colspan="6">' + emptyState("alert", "No shared alerts yet", "Alerts from each PC appear here after it runs Sync now.") + "</td></tr>";
+        content.innerHTML =
+          '<section class="card" style="margin-bottom:14px"><div class="card-head"><span class="card-title">Machines</span>' +
+          '<span class="card-meta">shared folder</span></div><div class="table-scroll"><table><thead><tr>' +
+          "<th>Machine</th><th>Last alert</th><th>Alerts</th><th>Last sync</th></tr></thead><tbody>" + machineRows + "</tbody></table></div></section>" +
+          '<section class="card"><div class="card-head"><span class="card-title">Shared alerts</span>' +
+          '<span class="card-meta">' + alerts.length + ' recent</span></div><div class="table-scroll"><table><thead><tr>' +
+          "<th>Time</th><th>Machine</th><th>Severity</th><th>Alert</th><th>Indicator</th><th>Context</th></tr></thead><tbody>" +
+          alertRows + "</tbody></table></div></section>";
+      } catch (e) {
+        const content = $("#machines-content", view);
+        if (content) content.innerHTML = '<section class="card">' + emptyState("alert", "Could not load machines", e.message) + "</section>";
+      }
+    }
+
+    syncBtn.addEventListener("click", async function () {
+      setButtonLoading(syncBtn, true);
+      try {
+        const result = await api("/api/machines/sync", { method: "POST", body: {} });
+        toast("Shared " + (result.synced || 0) + " local alert(s)");
+        await loadMachines();
+      } catch (e) {
+        toast(e.message, "error");
+      } finally {
+        setButtonLoading(syncBtn, false);
+      }
+    });
+    $("#machines-refresh", view).addEventListener("click", loadMachines);
+    await loadMachines();
   }
 
   // -------------------------------------------------------------------------
@@ -1735,7 +1936,7 @@
 
     view.innerHTML =
       '<div class="page-head"><div><h1>Settings</h1>' +
-      '<div class="sub">Local configuration stored in SQLite. <span class="mono">config.py</span> remains the default.</div></div></div>' +
+      '<div class="sub">Local configuration stored in SQLite. <span class="mono">phantomeye/core/config.py</span> remains the default.</div></div></div>' +
       '<form id="settings-form">' +
       '<div class="grid"><div class="col">' +
       '<section class="card"><div class="card-head"><span class="card-title">General</span><span class="card-meta">machine + port</span></div><div class="card-body">' +
@@ -1752,7 +1953,17 @@
       '<div class="field"><label for="set-email-to">To address</label><input class="input" id="set-email-to" type="email" value="' + esc(s.email_to) + '" autocomplete="off"></div>' +
       '<div class="field"><label for="set-email-smtp">SMTP server</label><input class="input" id="set-email-smtp" type="text" value="' + esc(s.email_smtp_server) + '" autocomplete="off"></div>' +
       '<div class="field"><label for="set-email-port">SMTP port</label><input class="input" id="set-email-port" type="number" min="1" max="65535" value="' + esc(s.email_smtp_port) + '"></div>' +
+      '<div class="field" style="margin-top:12px"><label style="display:flex;align-items:center;gap:10px;font-size:12.5px"><input type="checkbox" id="set-report-enabled"' + (s.report_enabled ? " checked" : "") + '> Email a daily report summary (last 24 hours)</label></div>' +
       '<div class="note-box">' + (h.email_password_set ? "SMTP password found in the Windows environment variable." : "SMTP password is not set. Set PHANTOMEYE_EMAIL_PASSWORD in Windows before enabling email.") + '</div>' +
+      '</div></section>' +
+      '<section class="card"><div class="card-head"><span class="card-title">Webhook alerts</span><span class="card-meta">optional</span></div><div class="card-body">' +
+      '<label style="display:flex;align-items:center;gap:10px;font-size:12.5px"><input type="checkbox" id="set-webhook-enabled"' + (s.webhook_enabled ? " checked" : "") + '> Send new alerts to a webhook</label>' +
+      '<div class="field" style="margin-top:12px"><label for="set-webhook-url">Webhook URL</label><input class="input" id="set-webhook-url" type="url" value="' + esc(s.webhook_url) + '" placeholder="https://hooks.slack.com/... or Discord/Teams URL" autocomplete="off"></div>' +
+      '<div class="note-box">Slack, Teams, or Discord incoming webhook URL. The URL is stored locally; PHANTOMEYE_WEBHOOK_URL overrides it. Alert details leave the machine only when this is enabled.</div>' +
+      '</div></section>' +
+      '<section class="card"><div class="card-head"><span class="card-title">VirusTotal lookup</span><span class="card-meta">optional · free API key</span></div><div class="card-body">' +
+      '<label style="display:flex;align-items:center;gap:10px;font-size:12.5px"><input type="checkbox" id="set-vt-enabled"' + (s.virustotal_enabled ? " checked" : "") + '> Enable VirusTotal lookup for IPs, domains, and file hashes</label>' +
+      '<div class="note-box" style="margin-top:12px">' + (h.virustotal_key_set ? "API key found in PHANTOMEYE_VT_API_KEY." : "Set PHANTOMEYE_VT_API_KEY in Windows to the free API key from virustotal.com.") + ' When enabled, each lookup sends that indicator to virustotal.com.</div>' +
       '</div></section>' +
       '</div><div class="col">' +
       '<section class="card"><div class="card-head"><span class="card-title">Firewall and paths</span><span class="card-meta">restart for data paths</span></div><div class="card-body">' +
@@ -1762,6 +1973,11 @@
       '<div class="kv-item"><div class="k">Log folder (read-only)</div><div class="v mono" style="font-size:10.5px">' + esc(paths.log_dir) + '</div></div>' +
       '<div class="kv-item"><div class="k">Database path (read-only)</div><div class="v mono" style="font-size:10.5px">' + esc(paths.db_path) + '</div></div>' +
       '</div><div class="hint">Data paths stay in config.py so the app does not move the database by accident.</div>' +
+      '</div></section>' +
+      '<section class="card"><div class="card-head"><span class="card-title">Multi-machine alerts</span><span class="card-meta">optional · shared folder</span></div><div class="card-body">' +
+      '<label style="display:flex;align-items:center;gap:10px;font-size:12.5px"><input type="checkbox" id="set-multi-enabled"' + (s.multi_machine_enabled ? " checked" : "") + '> Share alerts through a shared folder</label>' +
+      '<div class="field" style="margin-top:12px"><label for="set-shared-dir">Shared alerts folder</label><input class="input" id="set-shared-dir" type="text" value="' + esc(s.shared_alerts_dir) + '" placeholder="C:\\Shared\\PhantomEye or a network share path" autocomplete="off"></div>' +
+      '<div class="note-box">Point every PC to the same folder (a network share or synced folder). Each PC writes its recent alerts there and the Machines view shows all of them. No server or paid service.</div>' +
       '</div></section>' +
       '<section class="card"><div class="card-head"><span class="card-title">Health</span><span class="card-meta">live status</span></div><div class="card-body">' +
       healthRow("Database", h.database.ok, h.database.ok ? "Connected" : (h.database.error || "Error")) +
@@ -1792,6 +2008,12 @@
         email_to: $("#set-email-to", view).value.trim(),
         email_smtp_server: $("#set-email-smtp", view).value.trim(),
         email_smtp_port: Number($("#set-email-port", view).value),
+        report_enabled: $("#set-report-enabled", view).checked,
+        webhook_enabled: $("#set-webhook-enabled", view).checked,
+        webhook_url: $("#set-webhook-url", view).value.trim(),
+        virustotal_enabled: $("#set-vt-enabled", view).checked,
+        multi_machine_enabled: $("#set-multi-enabled", view).checked,
+        shared_alerts_dir: $("#set-shared-dir", view).value.trim(),
         firewall_log: $("#set-fw-path", view).value.trim(),
         firewall_log_days: Number($("#set-fw-days", view).value),
       };
@@ -1872,6 +2094,9 @@
       '<li>The dashboard listens on 127.0.0.1 only.</li>' +
       '<li>Threat feeds download over HTTPS; IP geolocation uses ipwho.is for looked-up IPs only.</li>' +
       '<li>Email alerts are optional and go through your own SMTP server.</li>' +
+      '<li>Optional webhook alerts send alert text to the URL you configure.</li>' +
+      '<li>Optional VirusTotal lookup sends looked-up IPs, domains, and file hashes to virustotal.com only when enabled.</li>' +
+      '<li>Optional multi-machine sync shares alert JSON files through the folder you choose.</li>' +
       '<li>Alerts, logs, feeds, and settings stay in <span class="mono">' + esc(data.paths.log_dir) + '</span>.</li>' +
       '</ul></div></section>' +
       '</div><div class="col">' +
@@ -1929,6 +2154,7 @@
       else if (view === "feeds") await renderFeeds();
       else if (view === "connections") { renderConnections(); refreshChrome(); if (state.monitoring) { scanConnections(false); state.monitorTimer = window.setInterval(function () { scanConnections(false); }, 10000); } }
       else if (view === "events") await renderEvents();
+      else if (view === "machines") await renderMachines();
       else if (view === "settings") await renderSettings();
       else if (view === "about") await renderAbout();
     } catch (e) {
@@ -1942,6 +2168,7 @@
     if (/^(\d{1,3}\.){3}\d{1,3}$/.test(value)) return true;
     if (/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i.test(value)) return true;
     if (/^[0-9a-f:]+$/i.test(value) && value.indexOf(":") >= 0) return true;
+    if (/^(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value)) return true;
     return false;
   }
 

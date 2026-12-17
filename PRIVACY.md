@@ -17,6 +17,9 @@ Everything below stays in `C:\SecurityLogs\PhantomEye` (or the folder set in
 - Downloaded threat feed files in `feeds\`.
 - Rotating application log (`phantom_eye.log`, 10 MB x 5 files).
 - Custom feed definitions (`custom_feeds.json`).
+- Optional webhook URL in the `settings` table (or `PHANTOMEYE_WEBHOOK_URL`).
+- When multi-machine view is enabled, PhantomEye writes recent alert JSON files
+  to the shared folder you choose. Anyone with access to that folder can read them.
 - Exported CSV, HTML, or blocklist files, only when you choose to export them.
 
 Alert details can include IP addresses, domains, and context from your own
@@ -32,7 +35,10 @@ stored locally and is not uploaded anywhere by PhantomEye.
 | Built-in threat feed providers | When feeds download (scheduled every 6 hours or manually) | A standard HTTPS request with the `PhantomEye/<version>` user agent. Your IP address is visible to the feed provider. |
 | Custom feed URLs | When feeds download | The URL you configured. Use `https://` for custom feeds. |
 | `ipwho.is` | When you run a single IP lookup | The IP address you looked up, over HTTPS, to show country, city, ISP, org, and AS number. Single lookups of clean and malicious IPs both call this service. |
-| Your SMTP server | Only when email alerts are enabled | Alert severity, type, indicator, context, details, and timestamp, sent from and to the addresses you configured. |
+| Your SMTP server | When email alerts or the daily report are enabled | Alert severity, type, indicator, context, details, timestamp, and the HTML report summary, sent from and to the addresses you configured. |
+| Slack, Teams, or Discord webhook URL | Only when webhook alerts are enabled | Alert severity, type, indicator, context, details, and timestamp. |
+| `virustotal.com` | Only when optional VirusTotal lookup is enabled | The looked-up IP address, domain, or file hash. The free API key is sent in the request header. |
+| Shared alerts folder | Only when multi-machine view is enabled | Recent alert JSON files (timestamp, severity, type, indicator, context, details, status) written to the folder you configure. |
 
 No analytics, crash reports, usage data, or device identifiers are sent. If
 you run a custom feed on a private URL, that URL is not shared by PhantomEye
@@ -41,7 +47,8 @@ except with the server at that URL.
 ## Email password
 
 The SMTP password is read at runtime from the Windows environment variable
-`PHANTOMEYE_EMAIL_PASSWORD`. It is never written to `phantomeye/core/config.py`, the database,
+`PHANTOMEYE_EMAIL_PASSWORD`. The VirusTotal API key is read from
+`PHANTOMEYE_VT_API_KEY`. Neither secret is written to config, the database,
 logs, or the web UI.
 
 ## Desktop notifications

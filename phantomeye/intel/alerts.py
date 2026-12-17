@@ -16,6 +16,7 @@
 #     unreachable SMTP server, stalling the alert dispatch thread.
 # =============================================================================
 
+import json
 import os
 import re
 import smtplib
@@ -23,9 +24,11 @@ import sqlite3
 import ssl
 import subprocess
 import threading
+import urllib.request
 from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from urllib.parse import urlparse
 
 from phantomeye.core import settings
 from phantomeye.core.config import (
@@ -37,9 +40,14 @@ from phantomeye.core.config import (
     EMAIL_SMTP_PORT,
     EMAIL_SMTP_SERVER,
     EMAIL_TO,
+    VERSION,
+    WEBHOOK_ENABLED,
+    WEBHOOK_TIMEOUT,
+    WEBHOOK_URL,
 )
 from phantomeye.core.database import is_allowlisted
 from phantomeye.core.logger import log
+from phantomeye.core.utils import is_valid_webhook_url
 
 _MACHINE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -100,6 +108,14 @@ def record_alert(
 
     # --- msg.exe desktop popup to admin PC (async so scans never block) ---
     threading.Thread(target=_notify_desktop, args=(severity, alert_type, ioc_value), daemon=True).start()
+
+    # --- Optional webhook (Slack, Teams, Discord) ---
+    if settings.get_bool("webhook_enabled", WEBHOOK_ENABLED):
+        threading.Thread(
+            target=send_webhook,
+            args=(severity, alert_type, ioc_value, context, details, now),
+            daemon=True,
+        ).start()
 
     # --- Email ---
     if settings.get_bool("email_enabled", EMAIL_ENABLED):
@@ -163,6 +179,91 @@ def _get_email_password() -> str:
     return pwd
 
 
+def email_password_set() -> bool:
+    """Return True when the SMTP password environment variable is set."""
+    return bool(os.environ.get("PHANTOMEYE_EMAIL_PASSWORD"))
+
+
+def _deliver_email(msg: MIMEMultipart, label: str) -> bool:
+    password = _get_email_password()
+    if not password:
+        return False
+    email_from = settings.get_str("email_from", EMAIL_FROM)
+    email_to = settings.get_str("email_to", EMAIL_TO)
+    smtp_server = settings.get_str("email_smtp_server", EMAIL_SMTP_SERVER)
+    smtp_port = settings.get_int("email_smtp_port", EMAIL_SMTP_PORT)
+    ctx = ssl.create_default_context()
+    with smtplib.SMTP(smtp_server, smtp_port, timeout=30) as s:
+        s.ehlo()
+        s.starttls(context=ctx)
+        s.login(email_from, password)
+        s.sendmail(email_from, email_to, msg.as_string())
+    log.info("Email sent: %s", label)
+    return True
+
+
+def send_email_message(subject: str, text_body: str, html_body: str | None = None) -> bool:
+    """Send a plain or HTML email using the configured SMTP settings."""
+    email_from = settings.get_str("email_from", EMAIL_FROM)
+    email_to = settings.get_str("email_to", EMAIL_TO)
+    msg = MIMEMultipart("alternative") if html_body else MIMEMultipart()
+    msg["From"] = email_from
+    msg["To"] = email_to
+    msg["Subject"] = subject
+    msg.attach(MIMEText(text_body, "plain"))
+    if html_body:
+        msg.attach(MIMEText(html_body, "html"))
+    return _deliver_email(msg, subject[:120])
+
+
+def send_webhook(
+    severity: str,
+    alert_type: str,
+    ioc_value: str,
+    context: str,
+    details: str,
+    timestamp: str,
+) -> bool:
+    """Send a new alert to a Slack, Teams, or Discord incoming webhook."""
+    if not settings.get_bool("webhook_enabled", WEBHOOK_ENABLED):
+        return False
+    url = os.environ.get("PHANTOMEYE_WEBHOOK_URL") or settings.get_str("webhook_url", WEBHOOK_URL)
+    if not is_valid_webhook_url(url):
+        log.warning("Webhook alert skipped: URL is missing or invalid")
+        return False
+    text = (
+        f"PhantomEye alert [{severity}] {alert_type}: {ioc_value}"
+        f"{' — ' + context if context else ''}"
+        f"{' — ' + details if details else ''} ({timestamp})"
+    )
+    host = (urlparse(url).hostname or "").lower()
+    if host.endswith("discord.com") or host.endswith("discordapp.com"):
+        payload = {"content": text[:1900]}
+    elif host.endswith("hooks.slack.com"):
+        payload = {"text": text[:3000]}
+    elif host.endswith("webhook.office.com") or host.endswith("outlook.office.com"):
+        payload = {
+            "@type": "MessageCard",
+            "@context": "https://schema.org/extensions",
+            "summary": "PhantomEye alert",
+            "text": text[:3000],
+        }
+    else:
+        payload = {"text": text[:3000], "content": text[:1900]}
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": f"PhantomEye/{VERSION}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=WEBHOOK_TIMEOUT) as response:
+            return 200 <= int(getattr(response, "status", 200)) < 300
+    except Exception as e:
+        log.warning("Webhook alert failed: %s", e)
+        return False
+
+
 def _send_email(
     severity: str,
     alert_type: str,
@@ -171,10 +272,6 @@ def _send_email(
     details: str,
     timestamp: str,
 ) -> None:
-    password = _get_email_password()
-    if not password:
-        return
-
     body = (
         f"PhantomEye Alert\n"
         f"Severity   : {severity}\n"
@@ -186,23 +283,9 @@ def _send_email(
     )
     email_from = settings.get_str("email_from", EMAIL_FROM)
     email_to = settings.get_str("email_to", EMAIL_TO)
-    smtp_server = settings.get_str("email_smtp_server", EMAIL_SMTP_SERVER)
-    smtp_port = settings.get_int("email_smtp_port", EMAIL_SMTP_PORT)
-
     msg = MIMEMultipart()
     msg["From"] = email_from
     msg["To"] = email_to
     msg["Subject"] = f"[PhantomEye {severity}] {alert_type}: {ioc_value}"
     msg.attach(MIMEText(body, "plain"))
-
-    # FIX: use a proper SSL context so the server certificate is verified
-    # FIX: add timeout=30 so an unreachable SMTP server does not block the
-    # calling thread indefinitely (default has no timeout — OS TCP timeout
-    # can be 2+ minutes, stalling the alert dispatch loop).
-    ctx = ssl.create_default_context()
-    with smtplib.SMTP(smtp_server, smtp_port, timeout=30) as s:
-        s.ehlo()
-        s.starttls(context=ctx)
-        s.login(email_from, password)
-        s.sendmail(email_from, email_to, msg.as_string())
-    log.info("Email alert sent for: %s", ioc_value)
+    _deliver_email(msg, f"alert for {ioc_value}")

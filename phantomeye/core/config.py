@@ -8,7 +8,7 @@
 import os
 
 # Tool version (referenced by main.py)
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 
 # Admin machine name for msg.exe desktop alerts
 ADMIN_PC = "ADMINPC"
@@ -43,6 +43,25 @@ EMAIL_FROM = "phantomeye@example.com"
 EMAIL_TO = "admin@example.com"
 EMAIL_SMTP_SERVER = "smtp.gmail.com"
 EMAIL_SMTP_PORT = 587
+
+# Scheduled daily email summary (uses the SMTP settings above)
+REPORT_ENABLED = False
+REPORT_HOURS = 24
+
+# Optional webhook alerts (Slack, Teams, or Discord incoming webhook URL).
+# PHANTOMEYE_WEBHOOK_URL (environment variable) overrides WEBHOOK_URL.
+WEBHOOK_ENABLED = False
+WEBHOOK_URL = ""
+WEBHOOK_TIMEOUT = 10
+
+# Optional VirusTotal lookup. Requires a free API key in PHANTOMEYE_VT_API_KEY.
+# When enabled, looked-up IPs, domains, and file hashes are sent to virustotal.com.
+VIRUSTOTAL_ENABLED = False
+
+# Optional multi-machine view: each PC writes recent alerts to a shared folder
+# and reads the other PCs' files.
+MULTI_MACHINE_ENABLED = False
+SHARED_ALERTS_DIR = ""
 
 # IPs to always ignore (private ranges handled automatically in code)
 WHITELIST_IPS = [

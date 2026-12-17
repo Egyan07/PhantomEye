@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Egyan07/PhantomEye/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Egyan07/PhantomEye/ci.yml?label=CI&logo=githubactions&logoColor=white" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-297%20passing-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-327%20passing-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-zero-brightgreen" alt="Dependencies">
   <a href="https://github.com/Egyan07/PhantomEye/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Egyan07/PhantomEye" alt="License"></a>
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <strong>8 threat feeds · local web dashboard · 297 tests · behavior checks · event timeline · zero dependencies</strong>
+  <strong>8 threat feeds · local web dashboard · 327 tests · behavior checks · event timeline · multi-machine view · zero dependencies</strong>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 ## What Is PhantomEye?
 
-PhantomEye is a free, zero-dependency threat intelligence platform for Windows. It downloads indicators of compromise (IOCs) from 8 public threat feeds, then checks your firewall logs, DNS cache, email headers, and active TCP connections against known-bad IPs and domains. It also runs local behavior heuristics and stores a short Windows Event Log timeline for alert triage. Matches become timestamped alerts in a local web dashboard, with optional desktop and email notifications.
+PhantomEye is a free, zero-dependency threat intelligence platform for Windows. It downloads indicators of compromise (IOCs) from 8 public threat feeds, then checks your firewall logs, DNS cache, email headers, and active TCP connections against known-bad IPs and domains. It also runs local behavior heuristics, stores a short Windows Event Log timeline for alert triage, and can share alerts between PCs through a shared folder. Matches become timestamped alerts in a local web dashboard, with optional desktop, email, and webhook notifications.
 
 It runs entirely on the Python standard library. There is no cloud account, no agent, no build step, and no third-party runtime package. The web UI is served by a small local HTTP server on `127.0.0.1` and opens in your default browser.
 
@@ -70,7 +70,8 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | Behavior heuristics (Phase 7) | Flags suspicious outbound ports (4444, 1337, etc.), connection bursts, possible beaconing, and DNS anomalies (long labels, high entropy, subdomain floods) as `SUSPICIOUS` `MEDIUM` alerts; these are heuristic signals, not confirmed malware |
 | DNS Cache Scanner | Reads the Windows DNS resolver cache and flags domains matching threat feeds |
 | Email Header Analyser | Paste raw Outlook headers; extracts and checks every relay IP and sender domain, including folded headers |
-| IP / Domain Lookup | Instant verdict with feed sources; accepts IPs, domains, IPv6, and full URLs (auto-stripped) |
+| IP / Domain / Hash Lookup | Instant verdict with feed sources; accepts IPs, domains, IPv6, full URLs (auto-stripped), and MD5/SHA-1/SHA-256 file hashes |
+| Optional VirusTotal lookup | Off by default. With a free `PHANTOMEYE_VT_API_KEY`, single lookups show VirusTotal malicious/suspicious/harmless counts for IPs, domains, and file hashes; the indicator leaves the machine only when enabled |
 | Multi-feed matching | Each indicator is tracked per feed in `ioc_sources`, so results name every feed that flags it |
 | Subdomain matching | A subdomain of a listed domain resolves to the parent entry and reports its sources |
 | Bulk lookup | Paste multiple IPs or domains (up to 500 lines) and check them together |
@@ -85,7 +86,10 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 |---|---|
 | Scheduled feed updates | Windows Scheduled Task refreshes all 8 feeds every 6 hours |
 | Scheduled morning scan | Daily 6:00 AM headless firewall + DNS scan |
-| Local event timeline (Phase 8) | Scheduled task collects Windows System, Application, Security (when admin), and optional Sysmon events every 15 minutes into local SQLite; Events view lists them, and each alert has a Timeline button showing events within ±5 minutes |
+| Local event timeline (Phase 8) | Scheduled task collects Windows System, Application, Security (when admin), and optional Sysmon events every 15 minutes into local SQLite; Events view filters by text, log, level, and time, saves named searches, and each alert has a Timeline button showing events within ±5 minutes |
+| Scheduled report summaries | Daily task at 7:00 AM emails an HTML summary of the last 24 hours of alerts; enable it in Settings and configure SMTP |
+| Webhook alerts | Optional new-alert posts to Slack, Teams, or Discord incoming webhook URLs; URL is stored in local Settings or `PHANTOMEYE_WEBHOOK_URL` |
+| Multi-machine view | Optional shared-folder sync: each PC writes its recent alerts as JSON and the Machines view shows all PCs' alerts; no server or paid service |
 | Alert deduplication | The same indicator does not re-alert within 24 hours |
 | Desktop notifications | Non-blocking `msg.exe` toast to `ADMIN_PC` on new alerts |
 | Email notifications | Optional SMTP alerts with TLS and verified server certificates |
@@ -108,7 +112,7 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | About view | In-app version, author, license, Python version, data paths, privacy summary, and links to the project, privacy policy, and security policy |
 | Windows installer | Inno Setup installer puts app files in `C:\Program Files\PhantomEye`, keeps data in `C:\SecurityLogs\PhantomEye`, adds shortcuts and an Add/Remove Programs entry |
 | Single instance | Opening the dashboard again reuses the running server instead of starting a second one |
-| 297 unit tests | Covers utils, feeds, lookup, alerts, database, scanners, behavior checks, event timeline, geolocation, reports, monitor, custom feeds, security, CLI, web app, and reliability |
+| 327 unit tests | Covers utils, feeds, lookup, alerts, notifications, VirusTotal, machines, database, scanners, behavior checks, event timeline, geolocation, reports, monitor, custom feeds, security, CLI, web app, and reliability |
 | Zero runtime dependencies | Runs entirely on the Python standard library |
 | Health check CLI | `python main.py --check` validates config, database integrity/schema, and feed freshness; `--doctor` adds Python, admin, monitor, tasks, event count, helper, and email checks |
 | Backup and restore | `--backup` writes a timestamped copy to `LOG_DIR\backups`; `--restore <file>` validates the backup, saves a safety copy, and restores it |
@@ -155,14 +159,16 @@ Uninstall from Windows Settings > Apps. The uninstaller removes the scheduled ta
 
 To build the installer from source: install Inno Setup 6.3 or later, optionally run `build_native.bat` to build the unsigned Rust helper, then run `build_installer.bat`. The setup and `.sha256` file are written to `installer\Output`.
 
-The installer creates four Windows Scheduled Tasks:
+The installer creates six Windows Scheduled Tasks:
 
 - **Feed update**: every 6 hours
 - **Morning scan**: daily at 6:00 AM
 - **Live monitor**: at logon, every 10 seconds while you are signed in
 - **Events**: every 15 minutes, collects recent Windows Event Log and optional Sysmon events
+- **Report**: daily at 7:00 AM, emails the scheduled summary when enabled
+- **Sync**: every 15 minutes, shares alerts through the shared folder when multi-machine view is enabled
 
-All four run as your user account, not SYSTEM. The live monitor writes a heartbeat to the database, so the web dashboard reads the same monitor state. If the logon task is not installed, `--gui` falls back to a monitor inside the web server.
+All six run as your user account, not SYSTEM. The live monitor writes a heartbeat to the database, so the web dashboard reads the same monitor state. If the logon task is not installed, `--gui` falls back to a monitor inside the web server.
 
 Open PhantomEye at any time with the **PhantomEye** shortcut on your Desktop or Start Menu. You can also double-click `Start_PhantomEye.bat` in the install folder (`C:\Program Files\PhantomEye`). The dashboard opens in your browser. Close the launcher window to stop PhantomEye.
 
@@ -204,12 +210,15 @@ pytest tests/ -v
 | Geolocation | `test_geolocation.py` | `ipwho.is` payloads, caching, error handling |
 | Reports | `test_reports.py` | HTML report generation, severity classes |
 | Monitor | `test_monitor.py` | Netstat parsing (IPv4/IPv6), connection checks, alert recording |
+| Notifications | `test_notifications.py` | Webhook payloads for Slack/Teams/Discord, failures, scheduled report email |
+| VirusTotal | `test_virustotal.py` | Optional API key lookup, hash validation, HTTP errors, enrichment |
+| Machines | `test_machines.py` | Shared-folder sync, peer files, sanitizing, bad-file handling |
 | Behavior checks | `test_behavior.py` | Suspicious ports, firewall bursts, beaconing, DNS anomalies, monitor hook |
 | Event timeline | `test_siem.py` | Windows Event Log parsing, storage, dedupe, retention pruning, alert correlation |
 | Custom Feeds | `test_custom_feeds.py` | Custom feed CRUD, validation, persistence |
 | Security | `test_security.py` | Path traversal, injection, oversized input, feed name, machine name, URL validation, Rust timeout |
 | CLI | `test_main.py` | Argument parsing, version flag, check mode, banner output |
-| Web app | `test_webapp.py` | API payloads, lookup/bulk labels, custom feeds, events API, job runner, token protection, Host-header checks, body limit, rate limit, static assets, exports |
+| Web app | `test_webapp.py` | API payloads, lookup/bulk labels, custom feeds, events API/filters/saved searches, machines API, settings validation, job runner, token protection, Host-header checks, body limit, rate limit, static assets, exports |
 
 CI runs the suite on Ubuntu (Python 3.10, 3.11, 3.12, 3.13) and Windows (Python 3.12). It also runs Ruff and `pip-audit` against `requirements.txt`.
 
@@ -270,7 +279,7 @@ Key files:
 
 - `main.py` — CLI entry point and launcher
 - `phantomeye/core/` — `config.py`, `logger.py`, `utils.py`, `settings.py`, `database.py`, `custom_feeds.py`
-- `phantomeye/intel/` — `feeds.py`, `lookup.py`, `geolocation.py`, `alerts.py`, `reports.py`
+- `phantomeye/intel/` — `feeds.py`, `lookup.py`, `geolocation.py`, `alerts.py`, `reports.py`, `virustotal.py`, `machines.py`
 - `phantomeye/detection/` — `scanner.py`, `behavior.py`, `monitor.py`, `siem.py`
 - `phantomeye/server/webapp.py` — local HTTP server, JSON API, background jobs, session token check
 - `web/` — `index.html`, `assets/app.css`, `assets/app.js`, self-hosted Geist fonts, favicon
@@ -289,6 +298,8 @@ Key files:
 | `python main.py --scan` | Run a headless firewall + DNS scan (for Task Scheduler) |
 | `python main.py --monitor` | Run the live connection monitor without the browser (for the logon task) |
 | `python main.py --collect-events` | Collect recent Windows Event Log / Sysmon events into SQLite (for the events task) |
+| `python main.py --send-report` | Email an HTML summary of recent alerts (for the report task) |
+| `python main.py --sync-peers` | Share recent alerts through the shared folder (for the sync task) |
 | `python main.py --lookup <ioc>` | Look up a single IP, domain, or URL |
 | `python main.py --check` | Validate config, database integrity/schema, and feed health |
 | `python main.py --doctor` | Detailed diagnostics: Python, admin rights, data folder, database records, firewall log, feeds, monitor, tasks, helper, email |
@@ -317,6 +328,14 @@ Key files:
 | `EVENT_COLLECT_HOURS` | `24` | Hours of Windows Event Log / Sysmon events to read per collection |
 | `EVENT_RETENTION_DAYS` | `7` | Days to keep collected events in SQLite |
 | `EVENT_MAX_PER_COLLECT` | `300` | Maximum events read per collection run |
+| `REPORT_ENABLED` | `False` | Enable the daily scheduled HTML report email |
+| `REPORT_HOURS` | `24` | Hours of alerts included in the scheduled report |
+| `WEBHOOK_ENABLED` | `False` | Enable webhook alerts |
+| `WEBHOOK_URL` | `""` | Default webhook URL (Slack, Teams, or Discord); `PHANTOMEYE_WEBHOOK_URL` overrides it |
+| `WEBHOOK_TIMEOUT` | `10` | Webhook request timeout in seconds |
+| `VIRUSTOTAL_ENABLED` | `False` | Enable optional VirusTotal lookup; needs `PHANTOMEYE_VT_API_KEY` |
+| `MULTI_MACHINE_ENABLED` | `False` | Enable shared-folder multi-machine view |
+| `SHARED_ALERTS_DIR` | `""` | Shared folder path for multi-machine alert JSON files |
 | `EMAIL_ENABLED` | `False` | Enable SMTP email alerts |
 | `EMAIL_FROM` / `EMAIL_TO` | `phantomeye@example.com` / `admin@example.com` | Replace with your own addresses before enabling email |
 | `EMAIL_SMTP_SERVER` | `"smtp.gmail.com"` | SMTP server address |
@@ -343,11 +362,11 @@ Store your SMTP password as a Windows environment variable. Never hardcode it:
 
 | Area | Measure |
 |---|---|
-| Network | Built-in feed downloads use HTTPS; custom feeds must use `http(s)` with no embedded credentials. No data leaves the machine except optional email alerts and `ipwho.is` geolocation lookups for looked-up IPs |
+| Network | Built-in feed downloads use HTTPS; custom feeds must use `http(s)` with no embedded credentials. Data leaves the machine only through optional email reports, webhook alerts, `ipwho.is` geolocation, and VirusTotal lookups when you enable them. Multi-machine sync writes alert JSON files to the shared folder you choose |
 | Web UI | Binds to `127.0.0.1` only; only loopback `Host` headers (`127.0.0.1`, `localhost`, `::1`) are accepted; POST/DELETE require the per-session `X-Phantom-Token` header; CSP blocks inline scripts; `X-Frame-Options: DENY`; static file paths cannot escape `web/`; responses use `no-store` |
 | Request limits | Bodies over 2 MB return HTTP 413 and close the connection; invalid `Content-Length` and chunked bodies return HTTP 400; mutations are limited to 60 requests per 10 seconds per client IP (HTTP 429 with `Retry-After`) |
 | Email | SMTP uses TLS with `ssl.create_default_context()`, so the server certificate is verified |
-| Credentials | Email password read from the environment at runtime, never stored in config or database |
+| Credentials | Email password and VirusTotal API key are read from environment variables at runtime, never stored in config or database; webhook URLs reject embedded credentials |
 | Database | Local SQLite only, no remote connections, no user data uploaded; collected Windows Event Log / Sysmon events stay local and are pruned after `EVENT_RETENTION_DAYS` (7 days by default) |
 | Input validation | IPs validated with the `ipaddress` stdlib, domains sanitised before lookup, URLs stripped automatically, feed URLs must be `http(s)` |
 | Feed safety | Downloads capped at 50 MB, cached copy used on failure, custom feed keys and feed file names sanitised, custom feed URLs reject credentials and whitespace |
@@ -382,6 +401,8 @@ For the firewall scanner to detect threats, Windows must be configured to log co
 | Windows only | Reads Windows Firewall logs, DNS cache, and `netstat`; does not run on Linux or macOS |
 | Known-bad detection + heuristics | Matches public threat feeds and runs heuristic behavior checks; `SUSPICIOUS` alerts are signals, not proof of malware, and can flag benign activity |
 | Event visibility | Security log events require running as administrator; Sysmon events appear only if Sysmon is installed; collected events are kept for 7 days by default |
+| External lookups | VirusTotal is off by default and sends the queried indicator to virustotal.com; the free public API has a small per-minute quota. Webhook and SMTP features need your own free URL/account |
+| Multi-machine scope | All PCs must reach the same shared folder (network share or synced folder); there is no central server or remote blocking |
 | Feed lag | Public feeds typically lag 24 to 72 hours behind live threats |
 | No real-time blocking | Detects and alerts; does not drop packets or kill processes |
 | Single machine | Scans the local machine only; no multi-host or network-wide deployment |
@@ -399,6 +420,10 @@ For the firewall scanner to detect threats, Windows must be configured to log co
 | Feeds show Stale | Run `python main.py --update-feeds` or use **Update feeds** in the dashboard |
 | Firewall scan finds nothing | Enable firewall logging, see [Enabling Windows Firewall Logging](#enabling-windows-firewall-logging) |
 | Events view is empty | Run `python main.py --collect-events` or click **Collect events**; Security log entries need an elevated run, and Sysmon entries need Sysmon installed |
+| Report email is not sent | Enable email alerts and the daily report in Settings, set `PHANTOMEYE_EMAIL_PASSWORD`, and run `python main.py --send-report` to test |
+| Webhook alerts do not arrive | Check the URL and enable the option in Settings, or set `PHANTOMEYE_WEBHOOK_URL`; run `--doctor` for the status |
+| VirusTotal says unavailable | Set `PHANTOMEYE_VT_API_KEY` to a free API key, enable the option in Settings, and check the network |
+| Machines view is empty | Set the same shared folder on every PC in Settings, then click **Sync now** or wait for the sync task |
 | Email alerts not sending | Verify `EMAIL_ENABLED = True` and that `PHANTOMEYE_EMAIL_PASSWORD` is set; check `EMAIL_FROM` / `EMAIL_TO` |
 | Desktop alerts do not appear | Set `ADMIN_PC` to your exact Windows machine name |
 | Permission errors on install | Run the setup and approve the administrator prompt |
@@ -435,9 +460,9 @@ There is no frontend build step. Edit files in `web/` and refresh the browser.
 
 | Item | Status |
 |---|---|
-| VirusTotal API integration | Planned |
-| Scheduled report summaries (HTML email) | Planned |
-| Multi-machine alert aggregation | Under consideration |
+| VirusTotal API integration | Done (optional, free API key) |
+| Scheduled report summaries (HTML email) | Done |
+| Multi-machine alert aggregation | Done (shared folder) |
 | Linux / macOS firewall log support | Future |
 | Plugin system for third-party scanners | Future |
 

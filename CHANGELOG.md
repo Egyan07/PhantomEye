@@ -4,6 +4,16 @@ All notable changes to PhantomEye are documented here.
 
 ## Unreleased
 
+### Notifications, reports, and integrations (v2.2.1)
+
+- Added optional webhook alerts for Slack, Teams, and Discord; configure in Settings or with `PHANTOMEYE_WEBHOOK_URL`, with URL validation and credential rejection
+- Added daily scheduled HTML report emails (`--send-report`, **PhantomEye Report** task at 7:00 AM), using the existing SMTP settings and `PHANTOMEYE_EMAIL_PASSWORD`
+- Added optional VirusTotal lookup for IPs, domains, and MD5/SHA-1/SHA-256 file hashes; off by default, uses `PHANTOMEYE_VT_API_KEY` (free key), and warns in the UI that indicators leave the machine
+- Added shared-folder multi-machine view: each PC writes recent alerts as JSON to `SHARED_ALERTS_DIR` (`--sync-peers`, **PhantomEye Sync** task every 15 minutes), and the new Machines view shows all PCs with size/count limits and safe file parsing
+- Added Events filters (log, level, time range), saved searches through `/api/events/searches`, and a Sysmon check in `--doctor`
+- Updated the installer with **PhantomEye Report** and **PhantomEye Sync** tasks and uninstall cleanup; installer packages the `phantomeye` package
+- Added 30 tests (327 total) for webhooks, report emails, VirusTotal, machine sync, event filters/saved searches, new settings, API routes, and CLI flags
+
 ### Project layout
 
 - Moved app modules into the `phantomeye` package: `core/` (config, logger, utils, settings, database, custom_feeds), `intel/` (feeds, lookup, geolocation, alerts, reports), `detection/` (scanner, behavior, monitor, siem), and `server/` (webapp); `main.py` stays at the repository root as the entry point

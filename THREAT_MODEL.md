@@ -11,10 +11,13 @@ and no cloud backend. The main assets are:
 
 - **Local data:** firewall log excerpts, DNS cache entries, active connection
   details, short connection observations for behavior checks, recent Windows
-  Event Log / Sysmon events, pasted email headers, alerts, and scan history in
-  `C:\SecurityLogs\PhantomEye`.
-- **Credentials:** the SMTP password in the Windows environment variable
-  `PHANTOMEYE_EMAIL_PASSWORD`.
+  Event Log / Sysmon events, pasted email headers, alerts, scan history, and
+  the optional webhook URL or shared-folder path in `C:\SecurityLogs\PhantomEye`.
+  Optional multi-machine sync writes alert JSON to the shared folder the user
+  chooses.
+- **Credentials:** the SMTP password in `PHANTOMEYE_EMAIL_PASSWORD`, the
+  optional VirusTotal API key in `PHANTOMEYE_VT_API_KEY`, and optional
+  `PHANTOMEYE_WEBHOOK_URL`.
 - **Configuration:** settings in SQLite, custom feed definitions in
   `custom_feeds.json`, and `phantomeye/core/config.py` defaults.
 - **Alert integrity:** alert deduplication, status changes, and the allowlist.
@@ -95,6 +98,12 @@ Controls:
   against the active database.
 - The event collection API endpoint requires the same session token and
   loopback checks as other POST routes.
+- Webhook URLs must be `http(s)` with no embedded credentials; the URL is
+  validated again before sending.
+- VirusTotal uses a fixed HTTPS API base with a validated IP, domain, or
+  hex hash. The API key is read at runtime and never logged or returned.
+- Shared-folder JSON files are capped at 2 MB, 50 files, and 500 alerts per
+  file; invalid files are ignored, and peer text is escaped in the UI.
 
 ### 5. Credential and data exposure
 
@@ -127,6 +136,8 @@ Controls:
 - Zero-day or unknown threats not present in public feeds. Behavior
   heuristics are signals, not malware confirmation, and can flag benign
   activity.
+- Third-party VirusTotal data, webhook delivery, or access control on the
+  shared multi-machine folder.
 - Accuracy or availability of third-party feeds and `ipwho.is`.
 - Malware already running on the machine with the same user rights as
   PhantomEye.

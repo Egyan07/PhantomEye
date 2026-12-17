@@ -1,4 +1,4 @@
-# PhantomEye v2.2.0 Release Notes
+# PhantomEye v2.2.1 Release Notes
 
 PhantomEye is a free, local threat-intelligence tool for Windows. It matches
 your firewall logs, DNS cache, email headers, and active connections against
@@ -6,6 +6,12 @@ public threat feeds, then shows alerts in a local web dashboard.
 
 ## Highlights
 
+- **Clean package layout (v2.2.1).** App modules now live in the `phantomeye` package (`core`, `intel`, `detection`, `server`). `main.py` stays at the root as the entry point.
+- **Event timeline filters and saved searches.** Filter events by text, log, level, and time. Save named searches in SQLite. `--doctor` now reports Sysmon status.
+- **Scheduled report summaries.** Enable the daily report in Settings to email an HTML summary of the last 24 hours of alerts at 7:00 AM.
+- **Webhook alerts.** Optionally send new alerts to Slack, Teams, or Discord incoming webhooks.
+- **Optional VirusTotal lookup.** Off by default. Add a free `PHANTOMEYE_VT_API_KEY` to see VirusTotal counts for IPs, domains, and file hashes.
+- **Multi-machine view.** Share recent alerts through a shared folder and see all PCs in the new Machines view.
 - **Behavior heuristics (Phase 7).** New checks flag suspicious outbound ports, connection bursts, possible beaconing, and DNS anomalies as `SUSPICIOUS` `MEDIUM` alerts. These are heuristic signals, not confirmed malware.
 - **Local event timeline (Phase 8).** A scheduled task collects Windows Event Log and optional Sysmon events every 15 minutes into local SQLite (7-day retention). The Events view lists them, and each alert has a Timeline button showing events within ±5 minutes.
 - **Local web dashboard.** `webapp.py` serves the `web/` UI on `127.0.0.1` with
@@ -33,12 +39,12 @@ public threat feeds, then shows alerts in a local web dashboard.
 
 ## Install
 
-1. Download `PhantomEye-Setup-2.2.0.exe` and its `.sha256` file from the
+1. Download `PhantomEye-Setup-2.2.1.exe` and its `.sha256` file from the
    [Releases](https://github.com/Egyan07/PhantomEye/releases) page.
 2. Verify the setup hash:
 
    ```powershell
-   certutil -hashfile PhantomEye-Setup-2.2.0.exe SHA256
+   certutil -hashfile PhantomEye-Setup-2.2.1.exe SHA256
    ```
 
 3. Make sure Python 3.10 or later is installed and on PATH.
@@ -51,9 +57,9 @@ publisher" warning. Choose **More info > Run anyway** if you trust the download.
 
 - Close the running dashboard before upgrading.
 - Existing data in `C:\SecurityLogs\PhantomEye` is kept and the database is
-  migrated automatically to schema v2 (adds connection observations and events).
-- The installer adds a fourth scheduled task, **PhantomEye Events**, every
-  15 minutes. Uninstall removes it.
+  migrated automatically to schema v2. No new schema version is needed for v2.2.1.
+- The installer now creates six scheduled tasks: **Feed Update**, **Morning Scan**, **Monitor**, **Events**, **Report**, and **Sync**. Uninstall removes all of them.
+- App modules moved into `phantomeye/`. `python main.py` and existing commands work the same way.
 - Back up first with `python main.py --backup` if you want an extra copy.
 - The old `Install_PhantomEye.bat` and `Uninstall_PhantomEye.bat` scripts were
   removed. Use the installer from Releases or `build_installer.bat` from source.

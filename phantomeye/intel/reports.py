@@ -6,8 +6,9 @@
 # =============================================================================
 
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 
+from phantomeye.core import config, settings
 from phantomeye.core.config import DB_PATH
 from phantomeye.core.logger import log
 
@@ -22,22 +23,54 @@ def generate_alert_report(output_path: str) -> int:
     return len(alerts)
 
 
-def _fetch_alerts() -> list[tuple]:
-    """Fetch all alerts from DB, newest first."""
+def _fetch_alerts(since: str | None = None) -> list[tuple]:
+    """Fetch alerts from DB, newest first. Optionally only alerts since a timestamp."""
     try:
         conn = sqlite3.connect(DB_PATH)
         try:
             cur = conn.cursor()
-            cur.execute(
-                "SELECT timestamp, severity, alert_type, ioc_value, ioc_type, "
-                "source_feed, context, details FROM alerts ORDER BY id DESC"
+            sql = (
+                "SELECT timestamp, severity, alert_type, ioc_value, ioc_type, source_feed, context, details FROM alerts"
             )
+            params: tuple = ()
+            if since:
+                sql += " WHERE timestamp >= ?"
+                params = (since,)
+            sql += " ORDER BY id DESC"
+            cur.execute(sql, params)
             return cur.fetchall()
         finally:
             conn.close()
     except Exception as e:
         log.error("Could not fetch alerts for report: %s", e)
         return []
+
+
+def send_report_email(hours: int | None = None) -> dict:
+    """Email an HTML summary of recent alerts. Returns a status dict."""
+    from phantomeye.intel import alerts as alerts_module
+
+    if not settings.get_bool("email_enabled", config.EMAIL_ENABLED):
+        return {"sent": False, "reason": "Email alerts are disabled in Settings."}
+    if not alerts_module.email_password_set():
+        return {"sent": False, "reason": "PHANTOMEYE_EMAIL_PASSWORD is not set."}
+    hours = int(config.REPORT_HOURS if hours is None else hours)
+    since = (datetime.now() - timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
+    alerts = _fetch_alerts(since=since)
+    html = _build_html(alerts)
+    text = f"PhantomEye report summary: {len(alerts)} alert(s) in the last {hours} hours.\n"
+    if alerts:
+        text += "\n".join(f"- {a[0]} [{a[1]}] {a[2]}: {a[3]} ({a[6]})" for a in alerts[:50])
+    subject = f"[PhantomEye] Daily report — {len(alerts)} alert(s)"
+    try:
+        sent = alerts_module.send_email_message(subject, text, html_body=html)
+    except Exception as e:
+        log.error("Scheduled report email failed: %s", e)
+        return {"sent": False, "reason": str(e)}
+    if not sent:
+        return {"sent": False, "reason": "Email was not sent."}
+    log.info("Scheduled report email sent (%d alerts)", len(alerts))
+    return {"sent": True, "alerts": len(alerts), "hours": hours}
 
 
 def _esc(text: str) -> str:
