@@ -14,6 +14,7 @@ from datetime import datetime
 import config
 import settings
 from alerts import record_alert
+from behavior import check_connection_behavior
 from database import is_allowlisted
 from logger import log
 from lookup import is_ioc_known
@@ -179,8 +180,10 @@ def scan_now(interval: int | None = None) -> dict:
     threat_ips = {t["remote_ip"] for t in threats}
     for c in connections:
         c["threat"] = c["remote_ip"] in threat_ips
-    new_alerts = sum(1 for t in threats if t.get("alert_created"))
     scanned_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    behavior_hits = check_connection_behavior(connections, scanned_at)
+    new_alerts = sum(1 for t in threats if t.get("alert_created"))
+    new_alerts += sum(1 for b in behavior_hits if b.get("alert_created"))
     with _monitor_lock:
         _monitor_state.update({"timestamp": scanned_at, "count": len(connections), "threats": len(threats)})
     _write_status(
@@ -194,6 +197,7 @@ def scan_now(interval: int | None = None) -> dict:
         "threat_count": len(threats),
         "scanned_at": scanned_at,
         "new_alerts": new_alerts,
+        "suspicious_count": len(behavior_hits),
     }
 
 

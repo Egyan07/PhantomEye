@@ -25,6 +25,7 @@
 #     --update-feeds            : download and refresh all threat feeds
 #     --scan                    : headless firewall + DNS scan (scheduled task)
 #     --monitor                 : headless live connection monitor (logon task)
+#     --collect-events          : collect Windows Event Log / Sysmon events (scheduled task)
 #     --lookup <ioc>            : check one IP, domain, or URL
 #     --check                   : config, database, and feed health check
 #     --doctor                  : detailed diagnostics (Python, admin, DB, feeds, monitor, tasks)
@@ -78,6 +79,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     group.add_argument(
         "--lookup", metavar="IP_OR_DOMAIN", help="Check a single IP or domain against the threat database"
+    )
+    group.add_argument(
+        "--collect-events",
+        action="store_true",
+        help="Collect recent Windows Event Log / Sysmon events into SQLite",
     )
     group.add_argument("--version", action="store_true", help="Print version and exit")
     group.add_argument("--check", action="store_true", help="Validate config, DB connectivity, and feed health")
@@ -149,6 +155,13 @@ def main() -> None:
         load_ioc_cache()
         result = lookup_ioc(args.lookup)
         print(format_lookup_result(result))
+
+    elif args.collect_events:
+        log.info("Mode: --collect-events")
+        from siem import collect_and_store
+
+        result = collect_and_store(callback=print)
+        print(f"Event collection complete: {result['new']} new of {result['collected']} read.")
 
 
 def _scheduled_task_exists(task_name: str) -> bool:
@@ -244,13 +257,14 @@ def _run_diagnostics(detailed: bool = False) -> None:
             try:
                 counts = {
                     table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-                    for table in ("iocs", "alerts", "allowlist", "scans")
+                    for table in ("iocs", "alerts", "allowlist", "scans", "events")
                 }
             finally:
                 conn.close()
             print(
                 f"  [OK] Records: {counts['iocs']:,} IOCs, {counts['alerts']:,} alerts, "
-                f"{counts['allowlist']:,} allowlisted, {counts['scans']:,} scans"
+                f"{counts['allowlist']:,} allowlisted, {counts['scans']:,} scans, "
+                f"{counts['events']:,} events"
             )
         except sqlite3.Error as e:
             print(f"  [WARN] Could not read record counts: {e}")
@@ -295,7 +309,12 @@ def _run_diagnostics(detailed: bool = False) -> None:
             issues.append("Live monitor not running")
 
         if os.name == "nt":
-            for task in ("PhantomEye Feed Update", "PhantomEye Morning Scan", "PhantomEye Monitor"):
+            for task in (
+                "PhantomEye Feed Update",
+                "PhantomEye Morning Scan",
+                "PhantomEye Monitor",
+                "PhantomEye Events",
+            ):
                 if _scheduled_task_exists(task):
                     print(f"  [OK] Scheduled task: {task}")
                 else:

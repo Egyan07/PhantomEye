@@ -91,7 +91,7 @@ class TestSchemaAndRecovery:
     def test_schema_version_is_set(self, env):
         import database
 
-        assert database.SCHEMA_VERSION == 1
+        assert database.SCHEMA_VERSION == 2
         assert database.get_schema_version() == database.SCHEMA_VERSION
 
     def test_newer_schema_is_rejected(self, env):
@@ -224,7 +224,7 @@ class TestDiagnostics:
             main._run_check()
         assert exc.value.code == 0
         out = capsys.readouterr().out
-        assert "schema v1" in out
+        assert "schema v2" in out
         assert "All checks passed." in out
 
     def test_doctor_reports_details(self, env, monkeypatch, capsys):

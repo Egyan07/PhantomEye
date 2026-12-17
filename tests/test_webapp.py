@@ -730,3 +730,74 @@ class TestHttpHardening:
 
         status, _, _ = _request(server, "GET", "/assets/%00.js")
         assert status in (400, 403, 404)
+
+
+class TestEventsApi:
+    def _token(self, httpd):
+        status, _, raw = _request(httpd, "GET", "/")
+        assert status == 200
+        match = re.search(r'name="phantom-token" content="([^"]+)"', raw.decode("utf-8"))
+        assert match
+        return match.group(1)
+
+    def test_events_list_and_alert_correlate(self, env, server):
+        conn = sqlite3.connect(str(env))
+        try:
+            conn.execute(
+                "INSERT INTO events (timestamp, log, record_id, event_id, provider, level, computer, message) "
+                "VALUES ('2026-01-02 03:05:00', 'Security', 7, 4688, 'p', 'Information', 'PC1', "
+                "'Process connected to 1.2.3.4')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        status, _, raw = _request(server, "GET", "/api/events?limit=10")
+        assert status == 200
+        data = json.loads(raw)
+        assert len(data["events"]) == 1
+        assert data["stats"]["total"] == 1
+
+        status, _, raw = _request(server, "GET", "/api/events/correlate?alert_id=1")
+        assert status == 200
+        data = json.loads(raw)
+        assert data["alert"]["id"] == 1
+        assert len(data["events"]) == 1
+        assert data["events"][0]["match"] is True
+
+        status, _, _ = _request(server, "GET", "/api/events/correlate?alert_id=999")
+        assert status == 404
+
+    def test_events_collect_requires_token_and_runs_job(self, env, server, monkeypatch):
+        import webapp
+
+        status, _, _ = _request(server, "POST", "/api/events/collect", body={})
+        assert status == 403
+
+        token = self._token(server)
+        sample = [
+            {
+                "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "log": "System",
+                "record_id": 9,
+                "event_id": 1,
+                "provider": "p",
+                "level": "Information",
+                "computer": "PC1",
+                "message": "sample event",
+            }
+        ]
+        monkeypatch.setattr(webapp.siem, "collect_windows_events", lambda **kwargs: sample)
+        status, _, raw = _request(server, "POST", "/api/events/collect", body={}, token=token)
+        assert status == 200
+
+        deadline = time.time() + 3
+        while time.time() < deadline and webapp._job_snapshot()["running"]:
+            time.sleep(0.01)
+        snap = webapp._job_snapshot()
+        assert snap["kind"] == "collect_events"
+        assert snap["error"] is None
+        assert snap["result"]["new"] == 1
+
+        status, _, raw = _request(server, "GET", "/api/events")
+        assert len(json.loads(raw)["events"]) == 1

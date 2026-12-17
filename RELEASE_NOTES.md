@@ -6,6 +6,8 @@ public threat feeds, then shows alerts in a local web dashboard.
 
 ## Highlights
 
+- **Behavior heuristics (Phase 7).** New checks flag suspicious outbound ports, connection bursts, possible beaconing, and DNS anomalies as `SUSPICIOUS` `MEDIUM` alerts. These are heuristic signals, not confirmed malware.
+- **Local event timeline (Phase 8).** A scheduled task collects Windows Event Log and optional Sysmon events every 15 minutes into local SQLite (7-day retention). The Events view lists them, and each alert has a Timeline button showing events within ±5 minutes.
 - **Local web dashboard.** `webapp.py` serves the `web/` UI on `127.0.0.1` with
   no runtime dependencies and no build step.
 - **Live connection monitor.** A logon task runs headless checks every 10
@@ -49,7 +51,9 @@ publisher" warning. Choose **More info > Run anyway** if you trust the download.
 
 - Close the running dashboard before upgrading.
 - Existing data in `C:\SecurityLogs\PhantomEye` is kept and the database is
-  migrated automatically to schema v1.
+  migrated automatically to schema v2 (adds connection observations and events).
+- The installer adds a fourth scheduled task, **PhantomEye Events**, every
+  15 minutes. Uninstall removes it.
 - Back up first with `python main.py --backup` if you want an extra copy.
 - The old `Install_PhantomEye.bat` and `Uninstall_PhantomEye.bat` scripts were
   removed. Use the installer from Releases or `build_installer.bat` from source.

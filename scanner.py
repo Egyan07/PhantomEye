@@ -26,6 +26,7 @@ from pathlib import Path
 import lookup
 import settings
 from alerts import record_alert
+from behavior import detect_dns_behavior, detect_firewall_behavior
 from config import DB_PATH, FIREWALL_LOG, FIREWALL_LOG_DAYS
 from logger import log
 from lookup import is_ioc_known
@@ -258,6 +259,8 @@ def scan_firewall_logs(callback=None) -> list[dict]:
                             if is_ioc_known(src_ip, "ip"):
                                 hits.append(_record_firewall_hit("inbound", src_ip, action, timestamp, conn, callback))
 
+        detect_firewall_behavior(firewall_log, cutoff, conn, callback)
+
     except PermissionError:
         msg = "Cannot read firewall log — run as Administrator"
         log.error(msg)
@@ -339,6 +342,8 @@ def scan_dns_cache(callback=None) -> list[dict]:
             log.warning(msg)
             if callback:
                 callback(msg)
+
+        detect_dns_behavior(domains, conn, callback)
     except Exception as e:
         log.error("DNS scan error: %s", e)
     finally:

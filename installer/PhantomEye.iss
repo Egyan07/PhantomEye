@@ -66,6 +66,7 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/End /TN ""PhantomEye Monitor"""; F
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Feed Update"" /F"; Flags: runhidden; RunOnceId: "DeleteFeedUpdate"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Morning Scan"" /F"; Flags: runhidden; RunOnceId: "DeleteMorningScan"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Monitor"" /F"; Flags: runhidden; RunOnceId: "DeleteMonitor"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Events"" /F"; Flags: runhidden; RunOnceId: "DeleteEvents"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\__pycache__"
@@ -124,6 +125,7 @@ begin
     CreateTask('PhantomEye Feed Update', PyCmd + ' \"' + AppDir + '\main.py\" --update-feeds', '/SC HOURLY /MO 6');
     CreateTask('PhantomEye Morning Scan', PyCmd + ' \"' + AppDir + '\main.py\" --scan', '/SC DAILY /ST 06:00');
     CreateTask('PhantomEye Monitor', PyW + ' \"' + AppDir + '\main.py\" --monitor', '/SC ONLOGON');
+    CreateTask('PhantomEye Events', PyCmd + ' \"' + AppDir + '\main.py\" --collect-events', '/SC MINUTE /MO 15');
   end;
 end;
 

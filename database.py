@@ -16,7 +16,7 @@ from logger import log
 # Kept as a module attribute for compatibility; functions read config.DB_PATH.
 DB_PATH = config.DB_PATH
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _CORRUPT_MARKERS = (
     "file is not a database",
     "database disk image is malformed",
@@ -117,6 +117,36 @@ def _init_schema(db_path: str) -> None:
         """
         )
 
+        # Recent connection observations for behavior checks (beaconing)
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS connection_observations (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp   TEXT,
+                remote_ip   TEXT,
+                remote_port TEXT
+            )
+        """
+        )
+
+        # Local mini-SIEM: normalized Windows Event Log / Sysmon events
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS events (
+                id        INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT,
+                log       TEXT,
+                record_id INTEGER,
+                event_id  INTEGER,
+                provider  TEXT,
+                level     TEXT,
+                computer  TEXT,
+                message   TEXT,
+                UNIQUE(log, record_id)
+            )
+        """
+        )
+
         # Live monitor heartbeat — one row shared by headless and web monitors
         cur.execute(
             """
@@ -165,6 +195,9 @@ def _init_schema(db_path: str) -> None:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_alerts_timestamp ON alerts(timestamp)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_alerts_dedupe ON alerts(ioc_value, timestamp)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_conn_obs_ip_time ON connection_observations(remote_ip, timestamp)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_conn_obs_time ON connection_observations(timestamp)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp)")
 
         cur.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()

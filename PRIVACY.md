@@ -10,16 +10,20 @@ Everything below stays in `C:\SecurityLogs\PhantomEye` (or the folder set in
 `config.py`):
 
 - SQLite database (`phantom_eye.db`): downloaded threat indicators, feed status,
-  alert history, scan history, activity log, settings, allowlist, and the live
-  monitor heartbeat. Backups created with `--backup` go to `backups\`.
+  alert history, scan history, activity log, settings, allowlist, the live
+  monitor heartbeat, short connection observations, and recent Windows Event
+  Log / Sysmon events (pruned after 7 days by default). Backups created with
+  `--backup` go to `backups\`.
 - Downloaded threat feed files in `feeds\`.
 - Rotating application log (`phantom_eye.log`, 10 MB x 5 files).
 - Custom feed definitions (`custom_feeds.json`).
 - Exported CSV, HTML, or blocklist files, only when you choose to export them.
 
 Alert details can include IP addresses, domains, and context from your own
-firewall log, DNS cache, email headers you paste, or active connections. That
-data is stored locally and is not uploaded anywhere by PhantomEye.
+firewall log, DNS cache, email headers you paste, active connections, or local
+behavior checks. Collected Windows Event Log / Sysmon entries can include
+process, account, and network details from your machine. All of that data is
+stored locally and is not uploaded anywhere by PhantomEye.
 
 ## Network connections
 

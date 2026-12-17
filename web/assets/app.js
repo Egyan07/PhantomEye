@@ -3,7 +3,7 @@
   "use strict";
 
   const TOKEN = document.querySelector('meta[name="phantom-token"]').content;
-  const VIEWS = ["overview", "lookup", "email", "alerts", "feeds", "connections", "settings", "about"];
+  const VIEWS = ["overview", "lookup", "email", "alerts", "feeds", "connections", "events", "settings", "about"];
   const PAGE_TITLES = {
     overview: "Threat overview",
     lookup: "IP / Domain Lookup",
@@ -11,6 +11,7 @@
     alerts: "Alert History",
     feeds: "Feed Status",
     connections: "Connection Monitor",
+    events: "Event Timeline",
     settings: "Settings",
     about: "About",
   };
@@ -228,6 +229,52 @@
 
   function closeModal() {
     $("#modal-root").innerHTML = "";
+  }
+
+  function openTimeline(alertId) {
+    const root = $("#modal-root");
+    root.innerHTML =
+      '<div class="modal-backdrop" data-role="backdrop">' +
+      '<div class="modal modal-wide" role="dialog" aria-modal="true" aria-label="Alert timeline">' +
+      '<div class="modal-head"><span class="modal-title">Alert timeline</span>' +
+      '<button class="mini-btn" type="button" data-role="close" aria-label="Close">' + icon("close", 13) + "</button></div>" +
+      '<div class="modal-body" id="timeline-body">' + loadingRow("Loading events…") + "</div></div></div>";
+    function onKey(e) {
+      if (e.key === "Escape") close();
+    }
+    function close() {
+      closeModal();
+      document.removeEventListener("keydown", onKey);
+    }
+    document.addEventListener("keydown", onKey);
+    root.querySelector('[data-role="close"]').addEventListener("click", close);
+    root.querySelector('[data-role="backdrop"]').addEventListener("click", function (e) {
+      if (e.target === e.currentTarget) close();
+    });
+    api("/api/events/correlate?alert_id=" + encodeURIComponent(alertId)).then(function (data) {
+      const body = $("#timeline-body");
+      if (!body) return;
+      const a = data.alert || {};
+      const events = data.events || [];
+      const head =
+        '<div class="note-box" style="margin-top:0"><b>' + esc(a.severity || "") + "</b> · " + esc(a.alert_type || "") +
+        '<div class="mono" style="font-size:10.5px;margin-top:4px">' + esc(a.timestamp || "") + " · " + esc(a.ioc_value || "") + "</div>" +
+        '<div style="margin-top:4px">' + esc(a.context || "") + "</div></div>";
+      const rows = events.length
+        ? events.map(function (ev) {
+            return '<div class="log-line' + (ev.match ? " hit" : "") + '"><span class="t">' +
+              esc(String(ev.timestamp || "").slice(11, 19)) + '</span><span class="m">[' +
+              esc(ev.log || "") + " #" + esc(ev.event_id == null ? "" : ev.event_id) + "] " +
+              esc(ev.provider || "") + " — " + esc(ev.message || "") + "</span></div>";
+          }).join("")
+        : emptyState("database", "No events around this alert", "Collect Windows Event Log events from the Events view to build a timeline.");
+      body.innerHTML =
+        head + '<div class="card" style="background:#101010;border:1px solid var(--border)"><div style="max-height:45vh;overflow:auto">' +
+        rows + "</div></div>";
+    }).catch(function (e) {
+      const body = $("#timeline-body");
+      if (body) body.innerHTML = emptyState("alert", "Could not load timeline", e.message);
+    });
   }
 
   function confirmDialog(opts) {
@@ -1068,6 +1115,7 @@
         "<td>" + statusCell + "</td>" +
         '<td><div class="row-actions">' +
         '<button class="mini-btn" type="button" title="Copy indicator" aria-label="Copy indicator" data-copy="' + esc(a.ioc_value) + '">' + icon("copy", 13) + "</button>" +
+        '<button class="mini-btn" type="button" title="Alert timeline" aria-label="Alert timeline" data-timeline-id="' + esc(a.id) + '">' + icon("activity", 13) + "</button>" +
         '<button class="mini-btn" type="button" title="Look up indicator" aria-label="Look up indicator" data-lookup="' + esc(a.ioc_value) + '">' + icon("search", 13) + "</button>" +
         '<button class="mini-btn" type="button" title="Allowlist indicator" aria-label="Allowlist indicator" data-allowlist-alert="' + esc(a.ioc_value) + '" data-allowlist-type="' + esc(a.ioc_type) + '">' + icon("ban", 13) + "</button>" +
         "</div></td></tr>"
@@ -1081,7 +1129,7 @@
     state.alertsSearch = "";
     view.innerHTML =
       '<div class="page-head"><div><h1>Alert History</h1>' +
-      '<div class="sub">Timestamped threats raised by firewall, DNS, email, and connection checks. Same indicator deduplicated for 24 hours.</div></div></div>' +
+      '<div class="sub">Confirmed threats and heuristic suspicious activity from firewall, DNS, email, connection, and behavior checks. Same indicator deduplicated for 24 hours.</div></div></div>' +
       '<div class="toolbar">' +
       '<div class="search-inline">' + icon("search", 13) +
       '<input id="alerts-search" type="text" placeholder="Filter alerts…" value="' + esc(searchVal) + '" aria-label="Filter alerts"></div>' +
@@ -1132,6 +1180,9 @@
     function bindRowActions() {
       $$("[data-copy]", view).forEach(function (b) {
         b.addEventListener("click", function () { copyText(b.getAttribute("data-copy")); });
+      });
+      $$("[data-timeline-id]", view).forEach(function (b) {
+        b.addEventListener("click", function () { openTimeline(Number(b.getAttribute("data-timeline-id"))); });
       });
       $$("[data-lookup]", view).forEach(function (b) {
         b.addEventListener("click", function () { navigate("lookup", { lookupAuto: b.getAttribute("data-lookup") }); });
@@ -1560,6 +1611,95 @@
   }
 
   // -------------------------------------------------------------------------
+  //   Events (local mini-SIEM)
+  // -------------------------------------------------------------------------
+
+  async function renderEvents() {
+    const view = $("#view");
+    view.innerHTML =
+      '<div class="page-head"><div><h1>Event Timeline</h1>' +
+      '<div class="sub">Local Windows Event Log and optional Sysmon events stored in SQLite. Open Timeline on an alert to see nearby events.</div></div></div>' +
+      '<div class="toolbar">' +
+      '<div class="search-inline">' + icon("search", 13) +
+      '<input id="events-search" type="text" placeholder="Filter events…" aria-label="Filter events"></div>' +
+      '<button class="btn btn-primary btn-sm" id="events-collect" type="button">' + icon("upload", 13) + " Collect events</button>" +
+      '<button class="btn btn-ghost btn-sm" id="events-refresh" type="button">' + icon("refresh", 13) + " Refresh</button>" +
+      '<span class="spacer"></span><span class="card-meta" id="events-summary"></span></div>' +
+      '<section class="card"><div class="table-scroll"><table><thead><tr>' +
+      "<th>Time</th><th>Log</th><th>Event</th><th>Provider</th><th>Level</th><th>Message</th></tr></thead>" +
+      '<tbody id="events-body">' + loadingTableRow(6, "Loading events…") + "</tbody></table></div></section>";
+
+    let cache = [];
+    const search = $("#events-search", view);
+    const collectBtn = $("#events-collect", view);
+
+    function rowsHtml(list) {
+      if (!list.length) {
+        return '<tr><td colspan="6">' + emptyState("database", "No events yet", "Choose Collect events to read recent System, Application, Security, and Sysmon events.") + "</td></tr>";
+      }
+      return list.map(function (e) {
+        const msg = String(e.message || "");
+        return "<tr>" +
+          '<td class="mono" style="white-space:nowrap">' + esc(String(e.timestamp || "").slice(0, 19)) + "</td>" +
+          '<td><span class="badge neutral">' + esc(e.log || "") + "</span></td>" +
+          '<td class="mono">' + esc(e.event_id == null ? "" : e.event_id) + "</td>" +
+          "<td>" + esc(e.provider || "") + "</td>" +
+          "<td>" + esc(e.level || "") + "</td>" +
+          '<td style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(msg) + '">' + esc(msg) + "</td></tr>";
+      }).join("");
+    }
+
+    function applyFilter() {
+      const q = search.value.trim().toLowerCase();
+      const list = !q ? cache : cache.filter(function (e) {
+        return [e.timestamp, e.log, e.event_id, e.provider, e.level, e.computer, e.message].some(function (v) {
+          return String(v == null ? "" : v).toLowerCase().indexOf(q) >= 0;
+        });
+      });
+      $("#events-body", view).innerHTML = rowsHtml(list);
+    }
+
+    async function loadEvents() {
+      try {
+        const data = await api("/api/events?limit=300");
+        cache = data.events || [];
+        applyFilter();
+        const stats = data.stats || {};
+        $("#events-summary", view).textContent =
+          fmtNumber(stats.total || cache.length) + " stored" +
+          (stats.last_event ? " · newest " + timeAgo(stats.last_event) : "");
+      } catch (e) {
+        $("#events-body", view).innerHTML = '<tr><td colspan="6">' + emptyState("alert", "Could not load events", e.message) + "</td></tr>";
+      }
+    }
+
+    search.addEventListener("input", applyFilter);
+    $("#events-refresh", view).addEventListener("click", loadEvents);
+    collectBtn.addEventListener("click", async function () {
+      setButtonLoading(collectBtn, true);
+      try {
+        await api("/api/events/collect", { method: "POST", body: {} });
+        pollJob(null, async function (job) {
+          setButtonLoading(collectBtn, false);
+          collectBtn.innerHTML = icon("upload", 13) + " Collect events";
+          if (job.error) {
+            toast("Event collection failed: " + job.error, "error");
+          } else if (job.kind === "collect_events") {
+            const r = job.result || {};
+            toast("Collected " + (r.new || 0) + " new event(s)");
+            await loadEvents();
+          }
+        });
+      } catch (e) {
+        setButtonLoading(collectBtn, false);
+        collectBtn.innerHTML = icon("upload", 13) + " Collect events";
+        toast(e.message, "error");
+      }
+    });
+    await loadEvents();
+  }
+
+  // -------------------------------------------------------------------------
   //   Settings
   // -------------------------------------------------------------------------
 
@@ -1788,6 +1928,7 @@
       else if (view === "alerts") await renderAlerts();
       else if (view === "feeds") await renderFeeds();
       else if (view === "connections") { renderConnections(); refreshChrome(); if (state.monitoring) { scanConnections(false); state.monitorTimer = window.setInterval(function () { scanConnections(false); }, 10000); } }
+      else if (view === "events") await renderEvents();
       else if (view === "settings") await renderSettings();
       else if (view === "about") await renderAbout();
     } catch (e) {

@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import config
 import settings
+import siem
 from config import (
     ALERT_HISTORY_LIMIT,
     DB_PATH,
@@ -278,6 +279,7 @@ def _feed_labels() -> dict[str, str]:
     custom = load_custom_feeds()
     labels = {name: cfg.get("label", name) for name, cfg in THREAT_FEEDS.items()}
     labels.update({name: cfg.get("label", name) for name, cfg in custom.items()})
+    labels["behavior"] = "Behavior heuristics"
     return labels
 
 
@@ -576,6 +578,28 @@ def _fetch_alerts(limit: int | None = None, query: str = "") -> list[dict]:
         conn.close()
 
 
+def _alert_by_id(alert_id: int) -> dict | None:
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            row = conn.execute(
+                "SELECT id, timestamp, severity, alert_type, ioc_value, ioc_type, "
+                "source_feed, context, details, status FROM alerts WHERE id = ?",
+                (int(alert_id),),
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        log.warning("Alert lookup failed: %s", e)
+        return None
+    if not row:
+        return None
+    alert = _alert_dict(row)
+    how, label = alert.get("source_feed", ""), _feed_labels()
+    alert["source_label"] = label.get(how, how)
+    return alert
+
+
 def _overview_payload() -> dict:
     feeds = _feeds_payload()
     labels = _feed_labels()
@@ -861,6 +885,22 @@ def api_feeds_update() -> tuple[int, dict]:
     return 200, {"started": True, "kind": "update_feeds"}
 
 
+def api_events_collect() -> tuple[int, dict]:
+    def work(emit, set_progress):
+        emit("Collecting Windows Event Log events…", "dim")
+        result = siem.collect_and_store(callback=lambda m: emit(m, "ok" if "complete" in m.lower() else "dim"))
+        level = "ok" if result.get("new") else "dim"
+        _activity_add(
+            f"Event collection: {result.get('new', 0)} new event(s) from {result.get('collected', 0)} read",
+            level,
+        )
+        return result
+
+    if not _start_job("collect_events", work):
+        return 409, {"error": "Another job is already running."}
+    return 200, {"started": True, "kind": "collect_events"}
+
+
 def api_connections_scan() -> tuple[int, dict]:
     result = scan_now()
     connections = result["connections"]
@@ -878,7 +918,7 @@ def api_connections_scan() -> tuple[int, dict]:
 def _background_scan_activity(result: dict) -> None:
     if result.get("new_alerts"):
         _activity_add(
-            f"Live monitor: {result['new_alerts']} new malicious connection alert(s)",
+            f"Live monitor: {result['new_alerts']} new connection alert(s)",
             "hit",
         )
 
@@ -1140,6 +1180,24 @@ class PhantomHandler(BaseHTTPRequestHandler):
                 for a in alerts:
                     a["source_label"] = labels.get(a["source_feed"], a["source_feed"])
                 self._json(200, {"alerts": alerts, "limit": limit, "total": len(alerts)})
+            elif path == "/api/events":
+                try:
+                    limit = min(int((query.get("limit") or [200])[0]), 500)
+                except ValueError:
+                    limit = 200
+                q = (query.get("q") or [""])[0].strip()
+                events = siem.list_events(limit=limit, query=q)
+                self._json(200, {"events": events, "total": len(events), "stats": siem.event_stats()})
+            elif path == "/api/events/correlate":
+                try:
+                    alert_id = int((query.get("alert_id") or ["0"])[0])
+                except ValueError:
+                    alert_id = 0
+                alert = _alert_by_id(alert_id)
+                if not alert:
+                    self._json(404, {"error": "Alert not found"})
+                else:
+                    self._json(200, {"alert": alert, "events": siem.events_around_alert(alert)})
             elif path == "/api/alerts/export":
                 fmt = (query.get("format") or ["csv"])[0].lower()
                 stamp = datetime.now().strftime("%Y%m%d")
@@ -1226,6 +1284,9 @@ class PhantomHandler(BaseHTTPRequestHandler):
                 self._json(status, payload)
             elif path == "/api/feeds/update":
                 status, payload = api_feeds_update()
+                self._json(status, payload)
+            elif path == "/api/events/collect":
+                status, payload = api_events_collect()
                 self._json(status, payload)
             elif path == "/api/feeds/custom":
                 status, payload = api_add_custom_feed(body)

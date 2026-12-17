@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Egyan07/PhantomEye/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Egyan07/PhantomEye/ci.yml?label=CI&logo=githubactions&logoColor=white" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-280%20passing-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-297%20passing-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-zero-brightgreen" alt="Dependencies">
   <a href="https://github.com/Egyan07/PhantomEye/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Egyan07/PhantomEye" alt="License"></a>
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <strong>8 threat feeds · local web dashboard · 280 tests · custom feeds · zero dependencies · IP geolocation</strong>
+  <strong>8 threat feeds · local web dashboard · 297 tests · behavior checks · event timeline · zero dependencies</strong>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 ## What Is PhantomEye?
 
-PhantomEye is a free, zero-dependency threat intelligence platform for Windows. It downloads indicators of compromise (IOCs) from 8 public threat feeds, then checks your firewall logs, DNS cache, email headers, and active TCP connections against known-bad IPs and domains. Matches become timestamped alerts in a local web dashboard, with optional desktop and email notifications.
+PhantomEye is a free, zero-dependency threat intelligence platform for Windows. It downloads indicators of compromise (IOCs) from 8 public threat feeds, then checks your firewall logs, DNS cache, email headers, and active TCP connections against known-bad IPs and domains. It also runs local behavior heuristics and stores a short Windows Event Log timeline for alert triage. Matches become timestamped alerts in a local web dashboard, with optional desktop and email notifications.
 
 It runs entirely on the Python standard library. There is no cloud account, no agent, no build step, and no third-party runtime package. The web UI is served by a small local HTTP server on `127.0.0.1` and opens in your default browser.
 
@@ -67,6 +67,7 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | Feature | Description |
 |---|---|
 | Firewall Log Scanner | Checks Windows Firewall log entries for outbound and inbound connections to known malicious IPs |
+| Behavior heuristics (Phase 7) | Flags suspicious outbound ports (4444, 1337, etc.), connection bursts, possible beaconing, and DNS anomalies (long labels, high entropy, subdomain floods) as `SUSPICIOUS` `MEDIUM` alerts; these are heuristic signals, not confirmed malware |
 | DNS Cache Scanner | Reads the Windows DNS resolver cache and flags domains matching threat feeds |
 | Email Header Analyser | Paste raw Outlook headers; extracts and checks every relay IP and sender domain, including folded headers |
 | IP / Domain Lookup | Instant verdict with feed sources; accepts IPs, domains, IPv6, and full URLs (auto-stripped) |
@@ -84,6 +85,7 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 |---|---|
 | Scheduled feed updates | Windows Scheduled Task refreshes all 8 feeds every 6 hours |
 | Scheduled morning scan | Daily 6:00 AM headless firewall + DNS scan |
+| Local event timeline (Phase 8) | Scheduled task collects Windows System, Application, Security (when admin), and optional Sysmon events every 15 minutes into local SQLite; Events view lists them, and each alert has a Timeline button showing events within ±5 minutes |
 | Alert deduplication | The same indicator does not re-alert within 24 hours |
 | Desktop notifications | Non-blocking `msg.exe` toast to `ADMIN_PC` on new alerts |
 | Email notifications | Optional SMTP alerts with TLS and verified server certificates |
@@ -106,9 +108,9 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | About view | In-app version, author, license, Python version, data paths, privacy summary, and links to the project, privacy policy, and security policy |
 | Windows installer | Inno Setup installer puts app files in `C:\Program Files\PhantomEye`, keeps data in `C:\SecurityLogs\PhantomEye`, adds shortcuts and an Add/Remove Programs entry |
 | Single instance | Opening the dashboard again reuses the running server instead of starting a second one |
-| 280 unit tests | Covers utils, feeds, lookup, alerts, database, scanners, geolocation, reports, monitor, custom feeds, security, CLI, web app, and reliability |
+| 297 unit tests | Covers utils, feeds, lookup, alerts, database, scanners, behavior checks, event timeline, geolocation, reports, monitor, custom feeds, security, CLI, web app, and reliability |
 | Zero runtime dependencies | Runs entirely on the Python standard library |
-| Health check CLI | `python main.py --check` validates config, database integrity/schema, and feed freshness; `--doctor` adds Python, admin, monitor, tasks, helper, and email checks |
+| Health check CLI | `python main.py --check` validates config, database integrity/schema, and feed freshness; `--doctor` adds Python, admin, monitor, tasks, event count, helper, and email checks |
 | Backup and restore | `--backup` writes a timestamped copy to `LOG_DIR\backups`; `--restore <file>` validates the backup, saves a safety copy, and restores it |
 | Cross-platform CI | Tests on Ubuntu (Python 3.10–3.13) and Windows (Python 3.12), plus Ruff lint/format |
 | CodeQL SAST | Automated security scanning on every push |
@@ -153,13 +155,14 @@ Uninstall from Windows Settings > Apps. The uninstaller removes the scheduled ta
 
 To build the installer from source: install Inno Setup 6.3 or later, optionally run `build_native.bat` to build the unsigned Rust helper, then run `build_installer.bat`. The setup and `.sha256` file are written to `installer\Output`.
 
-The installer creates three Windows Scheduled Tasks:
+The installer creates four Windows Scheduled Tasks:
 
 - **Feed update**: every 6 hours
 - **Morning scan**: daily at 6:00 AM
 - **Live monitor**: at logon, every 10 seconds while you are signed in
+- **Events**: every 15 minutes, collects recent Windows Event Log and optional Sysmon events
 
-All three run as your user account, not SYSTEM. The live monitor writes a heartbeat to the database, so the web dashboard reads the same monitor state. If the logon task is not installed, `--gui` falls back to a monitor inside the web server.
+All four run as your user account, not SYSTEM. The live monitor writes a heartbeat to the database, so the web dashboard reads the same monitor state. If the logon task is not installed, `--gui` falls back to a monitor inside the web server.
 
 Open PhantomEye at any time with the **PhantomEye** shortcut on your Desktop or Start Menu. You can also double-click `Start_PhantomEye.bat` in the install folder (`C:\Program Files\PhantomEye`). The dashboard opens in your browser. Close the launcher window to stop PhantomEye.
 
@@ -201,10 +204,12 @@ pytest tests/ -v
 | Geolocation | `test_geolocation.py` | `ipwho.is` payloads, caching, error handling |
 | Reports | `test_reports.py` | HTML report generation, severity classes |
 | Monitor | `test_monitor.py` | Netstat parsing (IPv4/IPv6), connection checks, alert recording |
+| Behavior checks | `test_behavior.py` | Suspicious ports, firewall bursts, beaconing, DNS anomalies, monitor hook |
+| Event timeline | `test_siem.py` | Windows Event Log parsing, storage, dedupe, retention pruning, alert correlation |
 | Custom Feeds | `test_custom_feeds.py` | Custom feed CRUD, validation, persistence |
 | Security | `test_security.py` | Path traversal, injection, oversized input, feed name, machine name, URL validation, Rust timeout |
 | CLI | `test_main.py` | Argument parsing, version flag, check mode, banner output |
-| Web app | `test_webapp.py` | API payloads, lookup/bulk labels, custom feeds, job runner, token protection, Host-header checks, body limit, rate limit, static assets, exports |
+| Web app | `test_webapp.py` | API payloads, lookup/bulk labels, custom feeds, events API, job runner, token protection, Host-header checks, body limit, rate limit, static assets, exports |
 
 CI runs the suite on Ubuntu (Python 3.10, 3.11, 3.12, 3.13) and Windows (Python 3.12). It also runs Ruff and `pip-audit` against `requirements.txt`.
 
@@ -252,9 +257,11 @@ Key files:
 
 - `webapp.py` — local HTTP server, JSON API, background jobs, session token check
 - `web/` — `index.html`, `assets/app.css`, `assets/app.js`, self-hosted Geist fonts, favicon
-- `database.py` — SQLite schema (`iocs`, `ioc_sources`, `alerts`, `feed_status`) and migration
+- `database.py` — SQLite schema (`iocs`, `ioc_sources`, `alerts`, `feed_status`, `connection_observations`, `events`, and operational tables) and migration
 - `feeds.py` — feed download, parsing, ingestion, pruning, caches
 - `lookup.py` — lookup engine against the in-memory cache with source metadata
+- `behavior.py` — heuristic behavior checks for connections, firewall bursts, DNS anomalies, and beaconing
+- `siem.py` — local Windows Event Log / Sysmon collection, SQLite storage, retention, and alert timeline correlation
 - `scanner.py`, `monitor.py`, `geolocation.py`, `reports.py`, `alerts.py`, `custom_feeds.py`, `utils.py`
 
 ---
@@ -270,6 +277,7 @@ Key files:
 | `python main.py --update-feeds` | Download and ingest all threat feeds |
 | `python main.py --scan` | Run a headless firewall + DNS scan (for Task Scheduler) |
 | `python main.py --monitor` | Run the live connection monitor without the browser (for the logon task) |
+| `python main.py --collect-events` | Collect recent Windows Event Log / Sysmon events into SQLite (for the events task) |
 | `python main.py --lookup <ioc>` | Look up a single IP, domain, or URL |
 | `python main.py --check` | Validate config, database integrity/schema, and feed health |
 | `python main.py --doctor` | Detailed diagnostics: Python, admin rights, data folder, database records, firewall log, feeds, monitor, tasks, helper, email |
@@ -295,6 +303,9 @@ Key files:
 | `FIREWALL_LOG_DAYS` | `1` | Days of firewall log to scan |
 | `ALERT_DEDUPE_HOURS` | `24` | Minimum hours before the same indicator alerts again |
 | `ALERT_HISTORY_LIMIT` | `500` | Default alert history limit shown in the dashboard |
+| `EVENT_COLLECT_HOURS` | `24` | Hours of Windows Event Log / Sysmon events to read per collection |
+| `EVENT_RETENTION_DAYS` | `7` | Days to keep collected events in SQLite |
+| `EVENT_MAX_PER_COLLECT` | `300` | Maximum events read per collection run |
 | `EMAIL_ENABLED` | `False` | Enable SMTP email alerts |
 | `EMAIL_FROM` / `EMAIL_TO` | `phantomeye@example.com` / `admin@example.com` | Replace with your own addresses before enabling email |
 | `EMAIL_SMTP_SERVER` | `"smtp.gmail.com"` | SMTP server address |
@@ -326,11 +337,11 @@ Store your SMTP password as a Windows environment variable. Never hardcode it:
 | Request limits | Bodies over 2 MB return HTTP 413 and close the connection; invalid `Content-Length` and chunked bodies return HTTP 400; mutations are limited to 60 requests per 10 seconds per client IP (HTTP 429 with `Retry-After`) |
 | Email | SMTP uses TLS with `ssl.create_default_context()`, so the server certificate is verified |
 | Credentials | Email password read from the environment at runtime, never stored in config or database |
-| Database | Local SQLite only, no remote connections, no user data uploaded |
+| Database | Local SQLite only, no remote connections, no user data uploaded; collected Windows Event Log / Sysmon events stay local and are pruned after `EVENT_RETENTION_DAYS` (7 days by default) |
 | Input validation | IPs validated with the `ipaddress` stdlib, domains sanitised before lookup, URLs stripped automatically, feed URLs must be `http(s)` |
 | Feed safety | Downloads capped at 50 MB, cached copy used on failure, custom feed keys and feed file names sanitised, custom feed URLs reject credentials and whitespace |
 | Alert integrity | 24-hour deduplication prevents alert flooding; history capped at a configurable limit |
-| Subprocesses | Argument lists only (no `shell=True`); desktop alert machine name validated before `msg.exe`; Rust helper killed after its 60-second timeout |
+| Subprocesses | Argument lists only (no `shell=True`); desktop alert machine name validated before `msg.exe`; event collection uses a fixed PowerShell command with no user input; Rust helper killed after its 60-second timeout |
 | Resource safety | Database connections wrapped in `try/finally`; SMTP calls use a 30-second timeout; background jobs run on daemon threads |
 | Dependencies | Standard library only at runtime; `pip-audit` in CI; Dependabot updates pip and GitHub Actions weekly |
 | SAST scanning | CodeQL analysis on every push/PR and weekly schedule |
@@ -358,7 +369,8 @@ For the firewall scanner to detect threats, Windows must be configured to log co
 | Limitation | Detail |
 |---|---|
 | Windows only | Reads Windows Firewall logs, DNS cache, and `netstat`; does not run on Linux or macOS |
-| Known-bad detection only | Matches against public threat feeds; does not detect zero-day or novel attacks |
+| Known-bad detection + heuristics | Matches public threat feeds and runs heuristic behavior checks; `SUSPICIOUS` alerts are signals, not proof of malware, and can flag benign activity |
+| Event visibility | Security log events require running as administrator; Sysmon events appear only if Sysmon is installed; collected events are kept for 7 days by default |
 | Feed lag | Public feeds typically lag 24 to 72 hours behind live threats |
 | No real-time blocking | Detects and alerts; does not drop packets or kill processes |
 | Single machine | Scans the local machine only; no multi-host or network-wide deployment |
@@ -375,6 +387,7 @@ For the firewall scanner to detect threats, Windows must be configured to log co
 | "No feeds loaded" on first launch | Run `python main.py --update-feeds` or wait for the scheduled task |
 | Feeds show Stale | Run `python main.py --update-feeds` or use **Update feeds** in the dashboard |
 | Firewall scan finds nothing | Enable firewall logging, see [Enabling Windows Firewall Logging](#enabling-windows-firewall-logging) |
+| Events view is empty | Run `python main.py --collect-events` or click **Collect events**; Security log entries need an elevated run, and Sysmon entries need Sysmon installed |
 | Email alerts not sending | Verify `EMAIL_ENABLED = True` and that `PHANTOMEYE_EMAIL_PASSWORD` is set; check `EMAIL_FROM` / `EMAIL_TO` |
 | Desktop alerts do not appear | Set `ADMIN_PC` to your exact Windows machine name |
 | Permission errors on install | Run the setup and approve the administrator prompt |
@@ -421,7 +434,7 @@ There is no frontend build step. Edit files in `web/` and refresh the browser.
 
 ## Disclaimer
 
-PhantomEye is a **known-bad detector**. It matches your network activity against public threat intelligence feeds that typically lag 24 to 72 hours behind novel attacks. It is not a replacement for a full EDR, SIEM, or managed security service. It is designed to raise the security floor for small businesses and home labs that currently have no automated threat monitoring.
+PhantomEye is a **known-bad detector with heuristic behavior checks**. It matches your network activity against public threat intelligence feeds that typically lag 24 to 72 hours behind novel attacks, and flags suspicious behavior as `SUSPICIOUS` alerts. Heuristics can flag benign activity and are not proof of malware. PhantomEye is not a replacement for a full EDR, SIEM, or managed security service. It is designed to raise the security floor for small businesses and home labs that currently have no automated threat monitoring.
 
 ---
 

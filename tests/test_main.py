@@ -91,6 +91,11 @@ class TestArgParser:
         args = parser.parse_args(["--monitor"])
         assert args.monitor is True
 
+    def test_collect_events_flag(self):
+        parser = _build_arg_parser()
+        args = parser.parse_args(["--collect-events"])
+        assert args.collect_events is True
+
     def test_mutually_exclusive(self):
         """Passing two mutually exclusive flags should raise SystemExit."""
         parser = _build_arg_parser()

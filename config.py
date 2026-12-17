@@ -76,6 +76,12 @@ ALERT_DEDUPE_HOURS = 24
 # Maximum alerts shown in the Alert History tab
 ALERT_HISTORY_LIMIT = 500
 
+# Local mini-SIEM: Windows Event Log / Sysmon collection
+# Hours of events to read per collection, days to keep, and max events per run
+EVENT_COLLECT_HOURS = 24
+EVENT_RETENTION_DAYS = 7
+EVENT_MAX_PER_COLLECT = 300
+
 # Storage paths — change only if necessary
 LOG_DIR = r"C:\SecurityLogs\PhantomEye"
 DB_PATH = os.path.join(LOG_DIR, "phantom_eye.db")

@@ -4,6 +4,20 @@ All notable changes to PhantomEye are documented here.
 
 ## Unreleased
 
+### Behavior heuristics (Phase 7)
+
+- Added `behavior.py` with heuristic checks for suspicious outbound ports (4444, 1337, 5555, 6667, 9001), firewall connection bursts, possible beaconing from connection observations, and DNS anomalies (long or high-entropy labels and subdomain floods)
+- Heuristic alerts use `source_feed="behavior"`, severity `MEDIUM`, and alert types prefixed `SUSPICIOUS — `; they are signals, not confirmed malware, and follow existing dedupe and allowlist rules
+- Hooked behavior checks into firewall scans, DNS cache scans, and the live connection monitor; monitor results include `suspicious_count`
+- Added the `connection_observations` table (schema v2) for beaconing history
+
+### Local event timeline (Phase 8)
+
+- Added `siem.py` to collect recent Windows Event Log events (System, Application, Security when admin, and optional Sysmon) with a fixed PowerShell command, store them in the new `events` table, deduplicate by log and record ID, and prune after `EVENT_RETENTION_DAYS` (7 days)
+- Added a CLI mode (`--collect-events`) and a **PhantomEye Events** scheduled task every 15 minutes; `--doctor` now checks the task and event count
+- Added the Events view plus alert timeline modal with `/api/events`, `/api/events/correlate`, and `/api/events/collect`; each alert row has a Timeline button showing events within ±5 minutes and highlights matches for the alert indicator
+- Added 17 tests (297 total) for behavior checks, event collection, storage, dedupe, retention, timeline correlation, event APIs, and the CLI flag
+
 ### Security hardening
 
 - Added loopback `Host` header validation (`127.0.0.1`, `localhost`, `::1`) to block DNS-rebinding requests; other Host values return HTTP 403

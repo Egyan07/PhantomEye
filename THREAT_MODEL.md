@@ -10,7 +10,8 @@ PhantomEye runs on one Windows machine. It has no server, no user accounts,
 and no cloud backend. The main assets are:
 
 - **Local data:** firewall log excerpts, DNS cache entries, active connection
-  details, pasted email headers, alerts, and scan history in
+  details, short connection observations for behavior checks, recent Windows
+  Event Log / Sysmon events, pasted email headers, alerts, and scan history in
   `C:\SecurityLogs\PhantomEye`.
 - **Credentials:** the SMTP password in the Windows environment variable
   `PHANTOMEYE_EMAIL_PASSWORD`.
@@ -81,6 +82,9 @@ Controls:
 
 - Subprocesses always use argument lists, never `shell=True`.
 - The PowerShell DNS-cache command is a fixed string with no user input.
+- Event collection uses a fixed PowerShell command with no user input and
+  returns normalized JSON stored only in local SQLite; events are pruned after
+  7 days by default.
 - The desktop alert machine name must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`
   before it is passed to `msg.exe`; alert text has control characters removed
   and is length-limited.
@@ -89,6 +93,8 @@ Controls:
 - The firewall log path and other settings are validated for length and
   control characters. Restore and backup paths are CLI-only and checked
   against the active database.
+- The event collection API endpoint requires the same session token and
+  loopback checks as other POST routes.
 
 ### 5. Credential and data exposure
 
@@ -118,7 +124,9 @@ Controls:
 
 - An attacker with administrator rights or physical access to the machine.
 - A compromised operating system, browser, or feed provider.
-- Zero-day or unknown threats not present in public feeds.
+- Zero-day or unknown threats not present in public feeds. Behavior
+  heuristics are signals, not malware confirmation, and can flag benign
+  activity.
 - Accuracy or availability of third-party feeds and `ipwho.is`.
 - Malware already running on the machine with the same user rights as
   PhantomEye.
