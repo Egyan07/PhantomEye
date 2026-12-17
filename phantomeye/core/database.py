@@ -10,8 +10,8 @@ import os
 import sqlite3
 from datetime import datetime
 
-import config
-from logger import log
+from phantomeye.core import config
+from phantomeye.core.logger import log
 
 # Kept as a module attribute for compatibility; functions read config.DB_PATH.
 DB_PATH = config.DB_PATH

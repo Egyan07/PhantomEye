@@ -11,8 +11,8 @@ import os
 import re
 from urllib.parse import urlparse
 
-from config import LOG_DIR
-from logger import log
+from phantomeye.core.config import LOG_DIR
+from phantomeye.core.logger import log
 
 _CUSTOM_FEEDS_FILE = os.path.join(LOG_DIR, "custom_feeds.json")
 

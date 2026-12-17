@@ -14,7 +14,7 @@ import os
 import sys
 from logging.handlers import RotatingFileHandler
 
-from config import FEEDS_DIR, LOG_DIR, LOG_FILE
+from phantomeye.core.config import FEEDS_DIR, LOG_DIR, LOG_FILE
 
 _fmt = logging.Formatter("[%(asctime)s] %(levelname)s — %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
 

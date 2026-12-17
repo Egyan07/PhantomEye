@@ -21,15 +21,15 @@ import pytest
 @pytest.fixture(autouse=True)
 def mock_env(tmp_path):
     with (
-        patch("config.LOG_DIR", str(tmp_path / "logs")),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-        patch("config.DB_PATH", ":memory:"),
-        patch("config.ADMIN_PC", "TESTPC"),
-        patch("config.ALERT_DEDUPE_HOURS", 24),
-        patch("config.EMAIL_ENABLED", False),
-        patch("config.WHITELIST_IPS", []),
-        patch("config.WHITELIST_DOMAINS", []),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path / "logs")),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.config.DB_PATH", ":memory:"),
+        patch("phantomeye.core.config.ADMIN_PC", "TESTPC"),
+        patch("phantomeye.core.config.ALERT_DEDUPE_HOURS", 24),
+        patch("phantomeye.core.config.EMAIL_ENABLED", False),
+        patch("phantomeye.core.config.WHITELIST_IPS", []),
+        patch("phantomeye.core.config.WHITELIST_DOMAINS", []),
     ):
         os.makedirs(str(tmp_path / "logs"), exist_ok=True)
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
@@ -56,7 +56,7 @@ def _make_alerts_table():
     return conn
 
 
-from alerts import _is_duplicate, record_alert
+from phantomeye.intel.alerts import _is_duplicate, record_alert
 
 
 class TestIsDuplicate:
@@ -101,7 +101,7 @@ class TestIsDuplicate:
 class TestRecordAlert:
     def test_records_new_alert(self):
         conn = _make_alerts_table()
-        with patch("subprocess.run"), patch("alerts.DB_PATH", ":memory:"):
+        with patch("subprocess.run"), patch("phantomeye.intel.alerts.DB_PATH", ":memory:"):
             result = record_alert(
                 "CRITICAL",
                 "TEST ALERT",
@@ -118,7 +118,7 @@ class TestRecordAlert:
 
     def test_deduplication_suppresses_second_alert(self):
         conn = _make_alerts_table()
-        with patch("subprocess.run"), patch("alerts.DB_PATH", ":memory:"):
+        with patch("subprocess.run"), patch("phantomeye.intel.alerts.DB_PATH", ":memory:"):
             record_alert(
                 "CRITICAL",
                 "TEST ALERT",
@@ -148,7 +148,7 @@ class TestRecordAlert:
         conn = _make_alerts_table()
         with (
             patch("subprocess.run", side_effect=FileNotFoundError("msg not found")),
-            patch("alerts.DB_PATH", ":memory:"),
+            patch("phantomeye.intel.alerts.DB_PATH", ":memory:"),
         ):
             # Should not raise even if msg.exe is missing
             result = record_alert(
@@ -168,7 +168,7 @@ class TestRecordAlert:
         conn.execute("CREATE TABLE allowlist (value TEXT, ioc_type TEXT, added_at TEXT, PRIMARY KEY (value, ioc_type))")
         conn.execute("INSERT INTO allowlist VALUES ('1.2.3.4', 'ip', '2026-01-01 00:00:00')")
         conn.commit()
-        with patch("subprocess.run"), patch("alerts.DB_PATH", ":memory:"):
+        with patch("subprocess.run"), patch("phantomeye.intel.alerts.DB_PATH", ":memory:"):
             result = record_alert(
                 "CRITICAL",
                 "TEST ALERT",

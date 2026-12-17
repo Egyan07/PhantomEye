@@ -12,10 +12,10 @@ from collections import Counter, defaultdict, deque
 from datetime import datetime, timedelta
 from itertools import pairwise
 
-import config
-from alerts import record_alert
-from logger import log
-from utils import is_private_ip, is_valid_domain, is_valid_ip, is_whitelisted
+from phantomeye.core import config
+from phantomeye.core.logger import log
+from phantomeye.core.utils import is_private_ip, is_valid_domain, is_valid_ip, is_whitelisted
+from phantomeye.intel.alerts import record_alert
 
 SUSPICIOUS_PORTS = frozenset({1337, 4444, 5555, 6667, 9001})
 BURST_THRESHOLD = 10

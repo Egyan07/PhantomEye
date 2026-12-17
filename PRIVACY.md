@@ -7,7 +7,7 @@ machine and what leaves it.
 ## Data stored on your machine
 
 Everything below stays in `C:\SecurityLogs\PhantomEye` (or the folder set in
-`config.py`):
+`phantomeye/core/config.py`):
 
 - SQLite database (`phantom_eye.db`): downloaded threat indicators, feed status,
   alert history, scan history, activity log, settings, allowlist, the live
@@ -41,7 +41,7 @@ except with the server at that URL.
 ## Email password
 
 The SMTP password is read at runtime from the Windows environment variable
-`PHANTOMEYE_EMAIL_PASSWORD`. It is never written to `config.py`, the database,
+`PHANTOMEYE_EMAIL_PASSWORD`. It is never written to `phantomeye/core/config.py`, the database,
 logs, or the web UI.
 
 ## Desktop notifications

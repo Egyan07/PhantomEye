@@ -4,6 +4,11 @@ All notable changes to PhantomEye are documented here.
 
 ## Unreleased
 
+### Project layout
+
+- Moved app modules into the `phantomeye` package: `core/` (config, logger, utils, settings, database, custom_feeds), `intel/` (feeds, lookup, geolocation, alerts, reports), `detection/` (scanner, behavior, monitor, siem), and `server/` (webapp); `main.py` stays at the repository root as the entry point
+- Updated imports, tests, installer packaging, CI syntax checks, and README layout for the package
+
 ### Behavior heuristics (Phase 7)
 
 - Added `behavior.py` with heuristic checks for suspicious outbound ports (4444, 1337, 5555, 6667, 9001), firewall connection bursts, possible beaconing from connection observations, and DNS anomalies (long or high-entropy labels and subdomain floods)

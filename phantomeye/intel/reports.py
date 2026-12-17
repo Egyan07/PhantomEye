@@ -8,8 +8,8 @@
 import sqlite3
 from datetime import datetime
 
-from config import DB_PATH
-from logger import log
+from phantomeye.core.config import DB_PATH
+from phantomeye.core.logger import log
 
 
 def generate_alert_report(output_path: str) -> int:

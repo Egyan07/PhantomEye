@@ -36,25 +36,25 @@ def mock_env(tmp_path):
     log_path = str(tmp_path / "pfirewall.log")
 
     with (
-        patch("config.LOG_DIR", str(tmp_path / "logs")),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-        patch("config.DB_PATH", db_path),
-        patch("config.FIREWALL_LOG", log_path),
-        patch("config.FIREWALL_LOG_DAYS", 1),
-        patch("config.ADMIN_PC", "TESTPC"),
-        patch("config.ALERT_DEDUPE_HOURS", 24),
-        patch("config.EMAIL_ENABLED", False),
-        patch("config.WHITELIST_IPS", ["127.0.0.1", "0.0.0.0"]),
-        patch("config.WHITELIST_DOMAINS", ["microsoft.com", "google.com"]),
-        patch("scanner.FIREWALL_LOG", log_path),
-        patch("scanner.FIREWALL_LOG_DAYS", 1),
-        patch("scanner.DB_PATH", db_path),
-        patch("scanner._rust_scanner_path", return_value=None),
-        patch("alerts.DB_PATH", db_path),
-        patch("alerts.ADMIN_PC", "TESTPC"),
-        patch("alerts.ALERT_DEDUPE_HOURS", 24),
-        patch("alerts.EMAIL_ENABLED", False),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path / "logs")),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.config.DB_PATH", db_path),
+        patch("phantomeye.core.config.FIREWALL_LOG", log_path),
+        patch("phantomeye.core.config.FIREWALL_LOG_DAYS", 1),
+        patch("phantomeye.core.config.ADMIN_PC", "TESTPC"),
+        patch("phantomeye.core.config.ALERT_DEDUPE_HOURS", 24),
+        patch("phantomeye.core.config.EMAIL_ENABLED", False),
+        patch("phantomeye.core.config.WHITELIST_IPS", ["127.0.0.1", "0.0.0.0"]),
+        patch("phantomeye.core.config.WHITELIST_DOMAINS", ["microsoft.com", "google.com"]),
+        patch("phantomeye.detection.scanner.FIREWALL_LOG", log_path),
+        patch("phantomeye.detection.scanner.FIREWALL_LOG_DAYS", 1),
+        patch("phantomeye.detection.scanner.DB_PATH", db_path),
+        patch("phantomeye.detection.scanner._rust_scanner_path", return_value=None),
+        patch("phantomeye.intel.alerts.DB_PATH", db_path),
+        patch("phantomeye.intel.alerts.ADMIN_PC", "TESTPC"),
+        patch("phantomeye.intel.alerts.ALERT_DEDUPE_HOURS", 24),
+        patch("phantomeye.intel.alerts.EMAIL_ENABLED", False),
         patch("subprocess.run"),
     ):
         os.makedirs(str(tmp_path / "logs"), exist_ok=True)
@@ -112,7 +112,7 @@ EMPTY_CACHE = {
 }
 
 
-from scanner import analyse_email_headers, scan_dns_cache, scan_firewall_logs
+from phantomeye.detection.scanner import analyse_email_headers, scan_dns_cache, scan_firewall_logs
 
 # ---------------------------------------------------------------------------
 #   Helpers
@@ -143,7 +143,7 @@ def _write_firewall_log(tmp_path, lines):
 class TestFirewallScanner:
     def test_no_log_file_returns_empty(self, tmp_path):
         """When the firewall log file does not exist, return an empty list."""
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             result = scan_firewall_logs()
         assert result == []
 
@@ -157,7 +157,7 @@ class TestFirewallScanner:
                 f"{now.split()[0]} {now.split()[1]} ALLOW TCP 192.168.1.10 185.234.1.1 54321 443",
             ],
         )
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             hits = scan_firewall_logs()
         assert len(hits) == 1
         assert hits[0]["ioc"] == "185.234.1.1"
@@ -174,7 +174,7 @@ class TestFirewallScanner:
                 f"{now.split()[0]} {now.split()[1]} DROP TCP 192.168.1.10 5.5.5.5 54321 443",
             ],
         )
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             hits = scan_firewall_logs()
         assert len(hits) == 1
         assert hits[0]["ioc"] == "5.5.5.5"
@@ -190,7 +190,7 @@ class TestFirewallScanner:
                 f"{now.split()[0]} {now.split()[1]} DROP TCP 185.234.1.1 192.168.1.10 80 54321",
             ],
         )
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             hits = scan_firewall_logs()
         assert any(h["direction"] == "inbound" for h in hits)
         inbound = [h for h in hits if h["direction"] == "inbound"]
@@ -205,7 +205,7 @@ class TestFirewallScanner:
                 f"{old_date.split()[0]} {old_date.split()[1]} ALLOW TCP 192.168.1.10 185.234.1.1 54321 443",
             ],
         )
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             hits = scan_firewall_logs()
         assert hits == []
 
@@ -223,7 +223,7 @@ class TestFirewallScanner:
                 f"{now.split()[0]} {now.split()[1]} ALLOW TCP 192.168.1.10 8.8.8.8 54321 53",
             ],
         )
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             hits = scan_firewall_logs()
         assert hits == []
 
@@ -236,7 +236,7 @@ class TestFirewallScanner:
                 f"{now.split()[0]} {now.split()[1]} ALLOW TCP 192.168.1.10 8.8.8.8 54321 53",
             ],
         )
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             hits = scan_firewall_logs()
         assert hits == []
 
@@ -251,7 +251,7 @@ class TestFirewallScanner:
                 f"{now.split()[0]} {now.split()[1]} ALLOW TCP 192.168.1.10 185.234.1.1 54323 443",
             ],
         )
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             hits = scan_firewall_logs()
         dst_hits = [h for h in hits if h["direction"] == "outbound"]
         assert len(dst_hits) == 1
@@ -266,7 +266,7 @@ class TestFirewallScanner:
             ],
         )
         messages = []
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             scan_firewall_logs(callback=messages.append)
         assert len(messages) > 0
         assert any("[HIT]" in m for m in messages)
@@ -278,7 +278,7 @@ class TestFirewallScanner:
 
         messages = []
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
             patch("builtins.open", side_effect=PermissionError("Access denied")),
         ):
             hits = scan_firewall_logs(callback=messages.append)
@@ -300,7 +300,7 @@ class TestFirewallScanner:
             "ip": {"192.168.1.10", "8.8.8.8"},
             "domain": set(),
         }
-        with patch("lookup.get_ioc_cache", return_value=cache_with_private):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=cache_with_private):
             hits = scan_firewall_logs()
         # 8.8.8.8 should hit (it's public and in cache), but 192.168.1.10 should not
         src_hits = [h for h in hits if h["direction"] == "inbound" and h["ioc"] == "192.168.1.10"]
@@ -314,7 +314,7 @@ class TestFirewallScanner:
                 "NOT-A-DATE NOT-A-TIME ALLOW TCP 192.168.1.10 185.234.1.1 54321 443",
             ],
         )
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             hits = scan_firewall_logs()
         assert hits == []
 
@@ -326,7 +326,7 @@ class TestFirewallScanner:
                 "2024-01-01 12:00:00 ALLOW TCP",
             ],
         )
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             hits = scan_firewall_logs()
         assert hits == []
 
@@ -334,7 +334,7 @@ class TestFirewallScanner:
         """The Rust helper returns the same hit shape when it is built."""
         from pathlib import Path
 
-        import scanner
+        from phantomeye.detection import scanner
 
         binary = "phantom_logscan.exe" if os.name == "nt" else "phantom_logscan"
         exe = Path(__file__).resolve().parent.parent / "native" / "logscan" / "target" / "release" / binary
@@ -347,8 +347,8 @@ class TestFirewallScanner:
         )
         cutoff = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
         with (
-            patch("scanner._rust_scanner_path", return_value=str(exe)),
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner._rust_scanner_path", return_value=str(exe)),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
         ):
             hits = scanner._scan_firewall_with_rust(str(tmp_path / "pfirewall.log"), cutoff)
         assert hits == [{"ioc": "185.234.1.1", "direction": "outbound", "action": "ALLOW", "time": now}]
@@ -372,8 +372,8 @@ class TestDNSCacheScanner:
         """A domain in the cache that matches a threat feed should be a hit."""
         ps_output = "evil.ru\nsafe-site.com\n"
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
         ):
             hits = scan_dns_cache()
         assert len(hits) == 1
@@ -383,8 +383,8 @@ class TestDNSCacheScanner:
         """Domains not in the threat cache should produce no hits."""
         ps_output = "safe-site.com\nanother-clean.org\n"
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
         ):
             hits = scan_dns_cache()
         assert hits == []
@@ -393,8 +393,8 @@ class TestDNSCacheScanner:
         """Whitelisted domains (e.g. microsoft.com) should be skipped."""
         ps_output = "microsoft.com\nlogin.microsoft.com\nevil.ru\n"
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
         ):
             hits = scan_dns_cache()
         # Only evil.ru should be a hit; microsoft.com variants are whitelisted
@@ -404,8 +404,8 @@ class TestDNSCacheScanner:
     def test_empty_cache_returns_empty(self, tmp_path):
         """When PowerShell returns no domains, result should be empty."""
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("scanner.subprocess.run", return_value=self._mock_ps_result("")),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner.subprocess.run", return_value=self._mock_ps_result("")),
         ):
             hits = scan_dns_cache()
         assert hits == []
@@ -413,8 +413,8 @@ class TestDNSCacheScanner:
     def test_powershell_error_returns_empty(self, tmp_path):
         """If PowerShell raises an exception, return empty list gracefully."""
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("scanner.subprocess.run", side_effect=FileNotFoundError("powershell not found")),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner.subprocess.run", side_effect=FileNotFoundError("powershell not found")),
         ):
             hits = scan_dns_cache()
         assert hits == []
@@ -424,8 +424,8 @@ class TestDNSCacheScanner:
         ps_output = "evil.ru\n"
         messages = []
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
         ):
             scan_dns_cache(callback=messages.append)
         assert len(messages) > 0
@@ -435,8 +435,8 @@ class TestDNSCacheScanner:
         """Duplicate domains in PowerShell output should produce only one hit."""
         ps_output = "evil.ru\nevil.ru\nevil.ru\n"
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
         ):
             hits = scan_dns_cache()
         assert len(hits) == 1
@@ -445,8 +445,8 @@ class TestDNSCacheScanner:
         """Non-domain strings in DNS output should be skipped."""
         ps_output = "not a domain\n12345\n....\nevil.ru\n"
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner.subprocess.run", return_value=self._mock_ps_result(ps_output)),
         ):
             hits = scan_dns_cache()
         assert len(hits) == 1
@@ -456,8 +456,8 @@ class TestDNSCacheScanner:
         """Non-zero return code with stderr should not crash."""
         ps_result = self._mock_ps_result(stdout="evil.ru\n", returncode=1, stderr="some warning")
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("scanner.subprocess.run", return_value=ps_result),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner.subprocess.run", return_value=ps_result),
         ):
             hits = scan_dns_cache()
         # Should still parse the stdout successfully
@@ -496,34 +496,34 @@ class TestEmailHeaderAnalyser:
 
     def test_clean_headers_verdict(self, tmp_path):
         """Clean headers should produce a 'No known threats' verdict."""
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(self.CLEAN_HEADERS)
         assert "No known threats" in report
 
     def test_malicious_ip_detected(self, tmp_path):
         """A malicious IP in a Received: header should be flagged."""
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             report = analyse_email_headers(self.MALICIOUS_IP_HEADERS)
         assert "185.234.1.1" in report
         assert "MALICIOUS" in report
 
     def test_malicious_domain_detected(self, tmp_path):
         """A malicious domain in a Received: header should be flagged."""
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             report = analyse_email_headers(self.MALICIOUS_DOMAIN_HEADERS)
         assert "MALICIOUS" in report
         assert "evil.ru" in report
 
     def test_from_reply_to_mismatch(self, tmp_path):
         """Mismatched From and Reply-To domains should trigger a warning."""
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(self.MISMATCH_HEADERS)
         assert "From != Reply-To" in report or "WARNING" in report
 
     def test_private_ips_excluded(self, tmp_path):
         """Private IPs (10.x, 192.168.x) in Received: headers should be excluded."""
         headers = "Received: from internal (192.168.1.1) by gateway (10.0.0.1)\nSubject: Test\n"
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(headers)
         # Private IPs should not appear in the report IP list
         assert "192.168.1.1" not in report
@@ -538,7 +538,7 @@ class TestEmailHeaderAnalyser:
             "X-Custom: 5.5.5.5\n"
             "Subject: Test\n"
         )
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             report = analyse_email_headers(headers)
         # 185.234.1.1 is in Message-ID (not Received:) so should NOT be flagged
         # 5.5.5.5 is in X-Custom (not Received:) so should NOT be flagged
@@ -549,14 +549,14 @@ class TestEmailHeaderAnalyser:
 
     def test_empty_headers_no_crash(self, tmp_path):
         """Empty header text should not crash and should return a report."""
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers("")
         assert "PhantomEye" in report
         assert "VERDICT" in report
 
     def test_report_format(self, tmp_path):
         """Report should contain expected structural elements."""
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(self.CLEAN_HEADERS)
         assert "PhantomEye" in report
         assert "Email Header Analysis" in report
@@ -573,7 +573,7 @@ class TestEmailHeaderAnalyser:
             "Received: from mail.google.com (142.250.80.5) by mx.example.com\nFrom: user@google.com\nSubject: Test\n"
         )
         with patch(
-            "lookup.get_ioc_cache",
+            "phantomeye.intel.lookup.get_ioc_cache",
             return_value={
                 "ip": set(),
                 "domain": {"google.com"},  # even if in cache, whitelist should skip
@@ -591,7 +591,7 @@ class TestEmailHeaderAnalyser:
             "From: user@example.com\n"
             "Subject: Test\n"
         )
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             report = analyse_email_headers(headers)
         assert "IPs found     : 2" in report
         assert "185.234.1.1" in report
@@ -600,7 +600,7 @@ class TestEmailHeaderAnalyser:
     def test_no_from_header(self, tmp_path):
         """Headers without a From: line should still produce a valid report."""
         headers = "Received: from relay.example.com (1.2.3.4) by mx.example.com\nSubject: Test\n"
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(headers)
         assert "PhantomEye" in report
         assert "VERDICT" in report
@@ -612,7 +612,7 @@ class TestEmailHeaderAnalyser:
             "From: =?UTF-8?B?w6nDqA==?= <user@example.com>\n"
             "Subject: Re: Caf\u00e9 meeting\n"
         )
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(headers)
         assert "PhantomEye" in report
         assert "VERDICT" in report

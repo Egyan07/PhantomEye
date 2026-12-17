@@ -20,12 +20,12 @@ import pytest
 @pytest.fixture(autouse=True)
 def mock_env(tmp_path):
     with (
-        patch("config.LOG_DIR", str(tmp_path / "logs")),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-        patch("config.DB_PATH", str(tmp_path / "phantom_eye.db")),
-        patch("config.WHITELIST_IPS", ["127.0.0.1"]),
-        patch("config.WHITELIST_DOMAINS", ["microsoft.com"]),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path / "logs")),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.config.DB_PATH", str(tmp_path / "phantom_eye.db")),
+        patch("phantomeye.core.config.WHITELIST_IPS", ["127.0.0.1"]),
+        patch("phantomeye.core.config.WHITELIST_DOMAINS", ["microsoft.com"]),
     ):
         os.makedirs(str(tmp_path / "logs"), exist_ok=True)
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
@@ -43,9 +43,9 @@ def mock_env(tmp_path):
         monitor._monitor_state.update({"running": False, "timestamp": None, "count": 0, "threats": 0})
 
 
-import config
-import monitor
-from monitor import _parse_netstat, check_connections, get_active_connections, scan_now
+from phantomeye.core import config
+from phantomeye.detection import monitor
+from phantomeye.detection.monitor import _parse_netstat, check_connections, get_active_connections, scan_now
 
 SAMPLE_NETSTAT = """\
 Active Connections
@@ -140,7 +140,7 @@ class TestCheckConnections:
             {"remote_ip": "185.234.1.1", "remote_port": "443", "state": "ESTABLISHED"},
             {"remote_ip": "8.8.8.8", "remote_port": "443", "state": "ESTABLISHED"},
         ]
-        with patch("monitor.is_ioc_known", side_effect=lambda ip, _: ip == "185.234.1.1"):
+        with patch("phantomeye.detection.monitor.is_ioc_known", side_effect=lambda ip, _: ip == "185.234.1.1"):
             threats = check_connections(connections)
         assert len(threats) == 1
         assert threats[0]["remote_ip"] == "185.234.1.1"
@@ -152,7 +152,7 @@ class TestCheckConnections:
             {"remote_ip": "185.234.1.1", "remote_port": "443", "state": "ESTABLISHED"},
             {"remote_ip": "185.234.1.1", "remote_port": "80", "state": "TIME_WAIT"},
         ]
-        with patch("monitor.is_ioc_known", return_value=True) as mock_ioc:
+        with patch("phantomeye.detection.monitor.is_ioc_known", return_value=True) as mock_ioc:
             threats = check_connections(connections)
         assert len(threats) == 1
         # is_ioc_known should only be called once for the deduplicated IP
@@ -160,7 +160,7 @@ class TestCheckConnections:
 
     def test_empty_connections(self):
         """Empty connection list should return empty threats."""
-        with patch("monitor.is_ioc_known", return_value=False):
+        with patch("phantomeye.detection.monitor.is_ioc_known", return_value=False):
             assert check_connections([]) == []
 
     def test_no_threats(self):
@@ -169,7 +169,7 @@ class TestCheckConnections:
             {"remote_ip": "8.8.8.8", "remote_port": "443", "state": "ESTABLISHED"},
             {"remote_ip": "1.1.1.1", "remote_port": "80", "state": "ESTABLISHED"},
         ]
-        with patch("monitor.is_ioc_known", return_value=False):
+        with patch("phantomeye.detection.monitor.is_ioc_known", return_value=False):
             threats = check_connections(connections)
         assert threats == []
 
@@ -178,7 +178,7 @@ class TestCheckConnections:
         connections = [
             {"remote_ip": "185.234.1.1", "remote_port": "443", "state": "ESTABLISHED"},
         ]
-        with patch("monitor.is_ioc_known", return_value=True):
+        with patch("phantomeye.detection.monitor.is_ioc_known", return_value=True):
             threats = check_connections(connections)
         assert len(threats) == 1
         assert threats[0]["threat"] is True
@@ -191,8 +191,8 @@ class TestCheckConnections:
         threats = [{"remote_ip": "185.234.1.1", "remote_port": "443", "state": "ESTABLISHED", "alert_created": True}]
         try:
             with (
-                patch("monitor.get_active_connections", return_value=connections),
-                patch("monitor.check_connections", return_value=threats),
+                patch("phantomeye.detection.monitor.get_active_connections", return_value=connections),
+                patch("phantomeye.detection.monitor.check_connections", return_value=threats),
             ):
                 result = scan_now()
             assert result["threat_count"] == 1
@@ -208,8 +208,8 @@ class TestCheckConnections:
     def test_scan_now_persists_and_reads_heartbeat(self):
         connections = [{"remote_ip": "8.8.8.8", "remote_port": "443", "state": "ESTABLISHED"}]
         with (
-            patch("monitor.get_active_connections", return_value=connections),
-            patch("monitor.check_connections", return_value=[]),
+            patch("phantomeye.detection.monitor.get_active_connections", return_value=connections),
+            patch("phantomeye.detection.monitor.check_connections", return_value=[]),
         ):
             scan_now(interval=10)
         status = monitor.get_monitor_status()
@@ -250,8 +250,8 @@ class TestCheckConnections:
             {"remote_ip": "5.5.5.5", "remote_port": "80", "state": "ESTABLISHED"},
         ]
         with (
-            patch("monitor.is_ioc_known", return_value=True),
-            patch("monitor.is_allowlisted", side_effect=lambda ip, _: ip == "185.234.1.1"),
+            patch("phantomeye.detection.monitor.is_ioc_known", return_value=True),
+            patch("phantomeye.detection.monitor.is_allowlisted", side_effect=lambda ip, _: ip == "185.234.1.1"),
         ):
             threats = check_connections(connections)
         assert [t["remote_ip"] for t in threats] == ["5.5.5.5"]
@@ -261,7 +261,7 @@ class TestCheckConnections:
         connections = [
             {"remote_ip": "185.234.1.1", "remote_port": "443", "state": "ESTABLISHED"},
         ]
-        with patch("monitor.is_ioc_known", return_value=True):
+        with patch("phantomeye.detection.monitor.is_ioc_known", return_value=True):
             threats = check_connections(connections)
         assert threats[0]["remote_ip"] == "185.234.1.1"
         assert threats[0]["remote_port"] == "443"
@@ -276,7 +276,7 @@ class TestCheckConnections:
 class TestGetActiveConnections:
     def test_subprocess_error_returns_empty(self):
         """If netstat fails, return empty list without raising."""
-        with patch("monitor.subprocess.run", side_effect=OSError("netstat not found")):
+        with patch("phantomeye.detection.monitor.subprocess.run", side_effect=OSError("netstat not found")):
             result = get_active_connections()
         assert result == []
 
@@ -284,7 +284,7 @@ class TestGetActiveConnections:
         """Successful netstat run should return parsed connection list."""
         mock_result = MagicMock()
         mock_result.stdout = SAMPLE_NETSTAT
-        with patch("monitor.subprocess.run", return_value=mock_result):
+        with patch("phantomeye.detection.monitor.subprocess.run", return_value=mock_result):
             result = get_active_connections()
         assert len(result) == 3
         ips = {c["remote_ip"] for c in result}

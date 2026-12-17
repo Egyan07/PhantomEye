@@ -19,8 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    import config
-    import database
+    from phantomeye.core import config, database
 
     db_path = tmp_path / "phantom_eye.db"
     log_dir = tmp_path / "logs"
@@ -57,14 +56,14 @@ def _now(minutes_ago=0):
 
 class TestCollectAndStore:
     def test_collects_parses_and_dedupes(self, env):
-        import siem
+        from phantomeye.detection import siem
 
         events = [_event(101, _now(5)), _event(102, _now(2), "Firewall event 8.8.4.4", log="System")]
-        with patch("siem.subprocess.run", return_value=_result(json.dumps(events))):
+        with patch("phantomeye.detection.siem.subprocess.run", return_value=_result(json.dumps(events))):
             result = siem.collect_and_store()
         assert result == {"collected": 2, "new": 2, "stored": 2}
 
-        with patch("siem.subprocess.run", return_value=_result(json.dumps(events))):
+        with patch("phantomeye.detection.siem.subprocess.run", return_value=_result(json.dumps(events))):
             again = siem.collect_and_store()
         assert again["new"] == 0
         assert again["stored"] == 2
@@ -78,31 +77,31 @@ class TestCollectAndStore:
         assert stats["last_event"]
 
     def test_single_json_object_is_accepted(self, env):
-        import siem
+        from phantomeye.detection import siem
 
-        with patch("siem.subprocess.run", return_value=_result(json.dumps(_event(201, _now(1))))):
+        with patch("phantomeye.detection.siem.subprocess.run", return_value=_result(json.dumps(_event(201, _now(1))))):
             result = siem.collect_and_store()
         assert result["new"] == 1
         assert siem.event_stats()["total"] == 1
 
     def test_invalid_json_and_failures_return_empty(self, env):
-        import siem
+        from phantomeye.detection import siem
 
-        with patch("siem.subprocess.run", return_value=_result("{not json")):
+        with patch("phantomeye.detection.siem.subprocess.run", return_value=_result("{not json")):
             assert siem.collect_windows_events() == []
-        with patch("siem.subprocess.run", side_effect=OSError("no powershell")):
+        with patch("phantomeye.detection.siem.subprocess.run", side_effect=OSError("no powershell")):
             assert siem.collect_windows_events() == []
-        with patch("siem.subprocess.run", return_value=_result("")):
+        with patch("phantomeye.detection.siem.subprocess.run", return_value=_result("")):
             assert siem.collect_windows_events() == []
-        with patch("siem.subprocess.run", return_value=_result("[]")):
+        with patch("phantomeye.detection.siem.subprocess.run", return_value=_result("[]")):
             assert siem.collect_and_store() == {"collected": 0, "new": 0, "stored": 0}
 
     def test_old_events_are_pruned(self, env):
-        import siem
+        from phantomeye.detection import siem
 
         old = _event(301, (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S"))
         recent = _event(302, _now(1))
-        with patch("siem.subprocess.run", return_value=_result(json.dumps([old, recent]))):
+        with patch("phantomeye.detection.siem.subprocess.run", return_value=_result(json.dumps([old, recent]))):
             result = siem.collect_and_store()
         assert result["collected"] == 2
         assert result["stored"] == 1
@@ -111,10 +110,10 @@ class TestCollectAndStore:
         assert rows[0]["message"] == recent["Message"]
 
     def test_list_events_query_and_limit(self, env):
-        import siem
+        from phantomeye.detection import siem
 
         events = [_event(401, _now(3), "alpha match"), _event(402, _now(2), "beta other")]
-        with patch("siem.subprocess.run", return_value=_result(json.dumps(events))):
+        with patch("phantomeye.detection.siem.subprocess.run", return_value=_result(json.dumps(events))):
             siem.collect_and_store()
         assert len(siem.list_events(query="alpha")) == 1
         assert len(siem.list_events(limit=1)) == 1
@@ -122,7 +121,7 @@ class TestCollectAndStore:
 
 class TestTimeline:
     def test_events_around_alert_marks_matches(self, env):
-        import siem
+        from phantomeye.detection import siem
 
         conn = sqlite3.connect(str(env))
         try:
@@ -152,6 +151,6 @@ class TestTimeline:
         assert "185.234.1.1" in matched[0]["message"]
 
     def test_invalid_alert_timestamp_returns_empty(self, env):
-        import siem
+        from phantomeye.detection import siem
 
         assert siem.events_around_alert({"timestamp": "bad", "ioc_value": "1.2.3.4"}) == []

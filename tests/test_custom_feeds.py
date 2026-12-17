@@ -20,17 +20,17 @@ import pytest
 def mock_env(tmp_path):
     """Redirect all file I/O to a temp directory."""
     with (
-        patch("config.LOG_DIR", str(tmp_path)),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-        patch("custom_feeds.LOG_DIR", str(tmp_path)),
-        patch("custom_feeds._CUSTOM_FEEDS_FILE", str(tmp_path / "custom_feeds.json")),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path)),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.custom_feeds.LOG_DIR", str(tmp_path)),
+        patch("phantomeye.core.custom_feeds._CUSTOM_FEEDS_FILE", str(tmp_path / "custom_feeds.json")),
     ):
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
         yield tmp_path
 
 
-from custom_feeds import add_custom_feed, load_custom_feeds, remove_custom_feed, save_custom_feeds
+from phantomeye.core.custom_feeds import add_custom_feed, load_custom_feeds, remove_custom_feed, save_custom_feeds
 
 # ---------------------------------------------------------------------------
 #   load_custom_feeds

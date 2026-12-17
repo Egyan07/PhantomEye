@@ -23,28 +23,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-import config
-import settings
-import siem
-from config import (
+from phantomeye.core import config, settings
+from phantomeye.core.config import (
     ALERT_HISTORY_LIMIT,
     DB_PATH,
     THREAT_FEEDS,
     VERSION,
     WEB_PORT,
 )
-from custom_feeds import add_custom_feed, load_custom_feeds, remove_custom_feed
-from database import add_allowlist, init_database, list_allowlist, remove_allowlist
-from feeds import (
-    check_stale_feeds,
-    feeds_loaded,
-    get_last_feed_time,
-    load_ioc_cache,
-    update_feeds,
-)
-from logger import log
-from lookup import lookup_ioc
-from monitor import (
+from phantomeye.core.custom_feeds import add_custom_feed, load_custom_feeds, remove_custom_feed
+from phantomeye.core.database import add_allowlist, init_database, list_allowlist, remove_allowlist
+from phantomeye.core.logger import log
+from phantomeye.core.utils import is_admin, is_valid_domain, is_valid_ip
+from phantomeye.detection import siem
+from phantomeye.detection.monitor import (
     external_monitor_active,
     get_monitor_status,
     monitor_enabled,
@@ -53,11 +45,18 @@ from monitor import (
     start_background_monitor,
     stop_background_monitor,
 )
-from reports import _build_html
-from scanner import analyse_email_headers, scan_dns_cache, scan_firewall_logs
-from utils import is_admin, is_valid_domain, is_valid_ip
+from phantomeye.detection.scanner import analyse_email_headers, scan_dns_cache, scan_firewall_logs
+from phantomeye.intel.feeds import (
+    check_stale_feeds,
+    feeds_loaded,
+    get_last_feed_time,
+    load_ioc_cache,
+    update_feeds,
+)
+from phantomeye.intel.lookup import lookup_ioc
+from phantomeye.intel.reports import _build_html
 
-WEB_DIR = Path(__file__).resolve().parent / "web"
+WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 TOKEN = secrets.token_urlsafe(24)
 MAX_BODY_BYTES = 2 * 1024 * 1024
 RATE_LIMIT_MAX = 60

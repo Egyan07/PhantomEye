@@ -46,7 +46,8 @@ SetupLogging=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "*.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "main.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "phantomeye\*"; DestDir: "{app}\phantomeye"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "web\*"; DestDir: "{app}\web"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "installer\Start_PhantomEye.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\phantom_eye.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -70,6 +71,7 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""PhantomEye Events"" /
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\__pycache__"
+Type: filesandordirs; Name: "{app}\phantomeye"
 
 [Code]
 function InitializeSetup(): Boolean;

@@ -12,8 +12,8 @@ import sqlite3
 import subprocess
 from datetime import datetime, timedelta
 
-import config
-from logger import log
+from phantomeye.core import config
+from phantomeye.core.logger import log
 
 _TIME_FMT = "%Y-%m-%d %H:%M:%S"
 _MESSAGE_LIMIT = 2000

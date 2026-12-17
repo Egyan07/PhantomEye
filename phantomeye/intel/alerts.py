@@ -27,8 +27,8 @@ from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
-import settings
-from config import (
+from phantomeye.core import settings
+from phantomeye.core.config import (
     ADMIN_PC,
     ALERT_DEDUPE_HOURS,
     DB_PATH,
@@ -38,8 +38,8 @@ from config import (
     EMAIL_SMTP_SERVER,
     EMAIL_TO,
 )
-from database import is_allowlisted
-from logger import log
+from phantomeye.core.database import is_allowlisted
+from phantomeye.core.logger import log
 
 _MACHINE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 

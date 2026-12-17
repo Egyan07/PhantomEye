@@ -42,13 +42,13 @@ import contextlib
 import sys
 import traceback
 
-from alerts import record_alert
-from config import VERSION
-from database import init_database
-from feeds import load_ioc_cache, update_feeds
-from logger import log
-from lookup import format_lookup_result, lookup_ioc
-from scanner import scan_dns_cache, scan_firewall_logs
+from phantomeye.core.config import VERSION
+from phantomeye.core.database import init_database
+from phantomeye.core.logger import log
+from phantomeye.detection.scanner import scan_dns_cache, scan_firewall_logs
+from phantomeye.intel.alerts import record_alert
+from phantomeye.intel.feeds import load_ioc_cache, update_feeds
+from phantomeye.intel.lookup import format_lookup_result, lookup_ioc
 
 
 def _print_banner() -> None:
@@ -158,7 +158,7 @@ def main() -> None:
 
     elif args.collect_events:
         log.info("Mode: --collect-events")
-        from siem import collect_and_store
+        from phantomeye.detection.siem import collect_and_store
 
         result = collect_and_store(callback=print)
         print(f"Event collection complete: {result['new']} new of {result['collected']} read.")
@@ -195,12 +195,12 @@ def _run_diagnostics(detailed: bool = False) -> None:
     import platform
     import sqlite3
 
-    import settings
-    from config import DB_PATH, FEEDS_DIR, LOG_DIR, THREAT_FEEDS
-    from custom_feeds import load_custom_feeds
-    from database import database_integrity, get_schema_version
-    from feeds import check_stale_feeds, feeds_loaded, get_last_feed_time
-    from utils import is_admin
+    from phantomeye.core import settings
+    from phantomeye.core.config import DB_PATH, FEEDS_DIR, LOG_DIR, THREAT_FEEDS
+    from phantomeye.core.custom_feeds import load_custom_feeds
+    from phantomeye.core.database import database_integrity, get_schema_version
+    from phantomeye.core.utils import is_admin
+    from phantomeye.intel.feeds import check_stale_feeds, feeds_loaded, get_last_feed_time
 
     issues = []
     print("PhantomEye Doctor" if detailed else "PhantomEye Health Check")
@@ -296,7 +296,7 @@ def _run_diagnostics(detailed: bool = False) -> None:
     print(f"  [OK] Last feed update: {get_last_feed_time()}")
 
     if detailed:
-        from monitor import get_monitor_status, monitor_interval
+        from phantomeye.detection.monitor import get_monitor_status, monitor_interval
 
         status = get_monitor_status()
         if status and status.get("running"):
@@ -354,7 +354,7 @@ def _run_diagnostics(detailed: bool = False) -> None:
 
 def _run_backup() -> None:
     """Write a timestamped database backup to LOG_DIR/backups."""
-    from database import backup_database
+    from phantomeye.core.database import backup_database
 
     init_database()
     try:
@@ -367,7 +367,7 @@ def _run_backup() -> None:
 
 def _run_restore(source: str) -> None:
     """Restore the database from a backup file, keeping a safety copy first."""
-    from database import restore_database
+    from phantomeye.core.database import restore_database
 
     try:
         safety = restore_database(source)
@@ -383,7 +383,7 @@ def _run_monitor() -> None:
     """Run the live connection monitor until stopped (logon task / manual)."""
     import time
 
-    from monitor import (
+    from phantomeye.detection.monitor import (
         monitor_enabled,
         monitor_interval,
         record_monitor_activity,
@@ -412,7 +412,7 @@ def _run_monitor() -> None:
 
 def _launch_web() -> None:
     """Launch the local web dashboard (opens the default browser)."""
-    from webapp import run_server
+    from phantomeye.server.webapp import run_server
 
     run_server()
 

@@ -11,14 +11,13 @@ import subprocess
 import threading
 from datetime import datetime
 
-import config
-import settings
-from alerts import record_alert
-from behavior import check_connection_behavior
-from database import is_allowlisted
-from logger import log
-from lookup import is_ioc_known
-from utils import is_private_ip, is_valid_ip
+from phantomeye.core import config, settings
+from phantomeye.core.database import is_allowlisted
+from phantomeye.core.logger import log
+from phantomeye.core.utils import is_private_ip, is_valid_ip
+from phantomeye.detection.behavior import check_connection_behavior
+from phantomeye.intel.alerts import record_alert
+from phantomeye.intel.lookup import is_ioc_known
 
 _monitor_lock = threading.Lock()
 _monitor_state = {"running": False, "timestamp": None, "count": 0, "threats": 0}

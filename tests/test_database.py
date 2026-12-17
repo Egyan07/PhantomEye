@@ -20,22 +20,22 @@ import pytest
 def tmp_db(tmp_path):
     db_path = str(tmp_path / "test.db")
     with (
-        patch("config.DB_PATH", db_path),
-        patch("config.LOG_DIR", str(tmp_path / "logs")),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.config.DB_PATH", db_path),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path / "logs")),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
     ):
         os.makedirs(str(tmp_path / "logs"), exist_ok=True)
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
         yield db_path
 
 
-from database import init_database
+from phantomeye.core.database import init_database
 
 
 class TestInitDatabase:
     def test_creates_iocs_table(self, tmp_db):
-        with patch("database.DB_PATH", tmp_db):
+        with patch("phantomeye.core.database.DB_PATH", tmp_db):
             init_database()
         conn = sqlite3.connect(tmp_db)
         cur = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='iocs'")
@@ -43,7 +43,7 @@ class TestInitDatabase:
         conn.close()
 
     def test_creates_feed_status_table(self, tmp_db):
-        with patch("database.DB_PATH", tmp_db):
+        with patch("phantomeye.core.database.DB_PATH", tmp_db):
             init_database()
         conn = sqlite3.connect(tmp_db)
         cur = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='feed_status'")
@@ -51,7 +51,7 @@ class TestInitDatabase:
         conn.close()
 
     def test_creates_alerts_table(self, tmp_db):
-        with patch("database.DB_PATH", tmp_db):
+        with patch("phantomeye.core.database.DB_PATH", tmp_db):
             init_database()
         conn = sqlite3.connect(tmp_db)
         cur = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='alerts'")
@@ -60,13 +60,13 @@ class TestInitDatabase:
 
     def test_idempotent_second_call(self, tmp_db):
         """Calling init_database() twice must not raise."""
-        with patch("database.DB_PATH", tmp_db):
+        with patch("phantomeye.core.database.DB_PATH", tmp_db):
             init_database()
             init_database()  # Should not raise
 
     def test_iocs_unique_constraint(self, tmp_db):
         """iocs table must enforce UNIQUE(type, value)."""
-        with patch("database.DB_PATH", tmp_db):
+        with patch("phantomeye.core.database.DB_PATH", tmp_db):
             init_database()
         conn = sqlite3.connect(tmp_db)
         now = "2024-01-01 00:00:00"
@@ -85,7 +85,7 @@ class TestInitDatabase:
 
     def test_alerts_table_columns(self, tmp_db):
         """Verify all expected columns exist in alerts table."""
-        with patch("database.DB_PATH", tmp_db):
+        with patch("phantomeye.core.database.DB_PATH", tmp_db):
             init_database()
         conn = sqlite3.connect(tmp_db)
         cur = conn.execute("PRAGMA table_info(alerts)")
@@ -106,7 +106,7 @@ class TestInitDatabase:
         conn.close()
 
     def test_new_tables_exist(self, tmp_db):
-        with patch("database.DB_PATH", tmp_db):
+        with patch("phantomeye.core.database.DB_PATH", tmp_db):
             init_database()
         conn = sqlite3.connect(tmp_db)
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -122,7 +122,7 @@ class TestInitDatabase:
         conn.execute("INSERT INTO alerts (ioc_value, ioc_type) VALUES ('1.2.3.4', 'ip')")
         conn.commit()
         conn.close()
-        with patch("database.DB_PATH", tmp_db):
+        with patch("phantomeye.core.database.DB_PATH", tmp_db):
             init_database()
         conn = sqlite3.connect(tmp_db)
         cols = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
@@ -131,9 +131,9 @@ class TestInitDatabase:
         conn.close()
 
     def test_allowlist_helpers(self, tmp_db):
-        from database import add_allowlist, is_allowlisted, remove_allowlist
+        from phantomeye.core.database import add_allowlist, is_allowlisted, remove_allowlist
 
-        with patch("database.DB_PATH", tmp_db):
+        with patch("phantomeye.core.database.DB_PATH", tmp_db):
             init_database()
         assert is_allowlisted("1.2.3.4", "ip") is False
         add_allowlist("1.2.3.4", "ip")

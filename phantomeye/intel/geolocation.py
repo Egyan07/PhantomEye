@@ -9,8 +9,8 @@ import json
 import urllib.error
 import urllib.request
 
-from config import VERSION
-from logger import log
+from phantomeye.core.config import VERSION
+from phantomeye.core.logger import log
 
 _GEO_API = "https://ipwho.is/{ip}?fields=success,country,city,connection"
 _TIMEOUT = 5

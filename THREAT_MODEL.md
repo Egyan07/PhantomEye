@@ -16,7 +16,7 @@ and no cloud backend. The main assets are:
 - **Credentials:** the SMTP password in the Windows environment variable
   `PHANTOMEYE_EMAIL_PASSWORD`.
 - **Configuration:** settings in SQLite, custom feed definitions in
-  `custom_feeds.json`, and `config.py` defaults.
+  `custom_feeds.json`, and `phantomeye/core/config.py` defaults.
 - **Alert integrity:** alert deduplication, status changes, and the allowlist.
 
 ## Trust boundaries and adversaries
@@ -101,7 +101,7 @@ Controls:
 Controls:
 
 - The SMTP password is read from the environment at runtime and is never
-  stored in SQLite, `config.py`, logs, or the web UI.
+  stored in SQLite, `phantomeye/core/config.py`, logs, or the web UI.
 - SMTP uses TLS with certificate verification. Built-in feeds use HTTPS.
 - The app sends no telemetry, analytics, or crash reports.
 - Data stays in the local data folder. See [PRIVACY.md](PRIVACY.md).

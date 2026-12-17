@@ -25,18 +25,18 @@ def mock_config(tmp_path):
     """Provide minimal config so logger.py doesn't write to C:\\SecurityLogs."""
     with patch.dict("sys.modules", {}):
         with (
-            patch("config.LOG_DIR", str(tmp_path / "logs")),
-            patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-            patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-            patch("config.WHITELIST_IPS", ["127.0.0.1", "0.0.0.0"]),
-            patch("config.WHITELIST_DOMAINS", ["microsoft.com", "google.com"]),
+            patch("phantomeye.core.config.LOG_DIR", str(tmp_path / "logs")),
+            patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+            patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+            patch("phantomeye.core.config.WHITELIST_IPS", ["127.0.0.1", "0.0.0.0"]),
+            patch("phantomeye.core.config.WHITELIST_DOMAINS", ["microsoft.com", "google.com"]),
         ):
             os.makedirs(str(tmp_path / "logs"), exist_ok=True)
             os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
             yield
 
 
-from utils import (
+from phantomeye.core.utils import (
     extract_domain_from_url,
     is_private_ip,
     is_valid_domain,

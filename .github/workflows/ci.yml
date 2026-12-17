@@ -29,7 +29,7 @@ jobs:
         run: pytest tests/ -v --cov=. --cov-report=term-missing
 
       - name: Verify no syntax errors in all modules
-        run: python -m py_compile alerts.py config.py custom_feeds.py database.py feeds.py geolocation.py logger.py lookup.py main.py monitor.py reports.py scanner.py utils.py webapp.py
+        run: python -m compileall -q main.py phantomeye
 
   windows:
     name: Test (Windows, Python 3.12)
@@ -58,7 +58,7 @@ jobs:
         run: pytest tests/ -q
 
       - name: Verify no syntax errors in all modules
-        run: python -m py_compile alerts.py config.py custom_feeds.py database.py feeds.py geolocation.py logger.py lookup.py main.py monitor.py reports.py scanner.py utils.py webapp.py
+        run: python -m compileall -q main.py phantomeye
 
   rust:
     name: Rust helper

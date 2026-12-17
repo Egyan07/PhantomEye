@@ -21,17 +21,17 @@ import pytest
 @pytest.fixture(autouse=True)
 def mock_env(tmp_path):
     with (
-        patch("config.LOG_DIR", str(tmp_path / "logs")),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-        patch("config.DB_PATH", str(tmp_path / "phantom_eye.db")),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path / "logs")),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.config.DB_PATH", str(tmp_path / "phantom_eye.db")),
     ):
         os.makedirs(str(tmp_path / "logs"), exist_ok=True)
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
         yield
 
 
-from geolocation import _geo_cache, geolocate_ip
+from phantomeye.intel.geolocation import _geo_cache, geolocate_ip
 
 
 @pytest.fixture(autouse=True)
@@ -65,7 +65,7 @@ class TestGeolocateIP:
         mock_resp = _make_response(payload)
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = lambda s, *a: None
-        with patch("geolocation.urllib.request.urlopen", return_value=mock_resp):
+        with patch("phantomeye.intel.geolocation.urllib.request.urlopen", return_value=mock_resp):
             result = geolocate_ip("1.2.3.4")
         assert result is not None
         assert result["country"] == "United Kingdom"
@@ -84,7 +84,7 @@ class TestGeolocateIP:
         mock_resp = _make_response(payload)
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = lambda s, *a: None
-        with patch("geolocation.urllib.request.urlopen", return_value=mock_resp) as mock_open:
+        with patch("phantomeye.intel.geolocation.urllib.request.urlopen", return_value=mock_resp) as mock_open:
             geolocate_ip("1.2.3.4")
             geolocate_ip("1.2.3.4")
         assert mock_open.call_count == 1
@@ -94,13 +94,13 @@ class TestGeolocateIP:
         mock_resp = _make_response(payload)
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = lambda s, *a: None
-        with patch("geolocation.urllib.request.urlopen", return_value=mock_resp):
+        with patch("phantomeye.intel.geolocation.urllib.request.urlopen", return_value=mock_resp):
             result = geolocate_ip("192.168.1.1")
         assert result is None
 
     def test_timeout_returns_none(self):
         with patch(
-            "geolocation.urllib.request.urlopen",
+            "phantomeye.intel.geolocation.urllib.request.urlopen",
             side_effect=TimeoutError("timed out"),
         ):
             result = geolocate_ip("1.2.3.4")
@@ -108,7 +108,7 @@ class TestGeolocateIP:
 
     def test_network_error_returns_none(self):
         with patch(
-            "geolocation.urllib.request.urlopen",
+            "phantomeye.intel.geolocation.urllib.request.urlopen",
             side_effect=urllib.error.URLError("network unreachable"),
         ):
             result = geolocate_ip("1.2.3.4")
@@ -118,7 +118,7 @@ class TestGeolocateIP:
         bad_resp = BytesIO(b"not json at all")
         bad_resp.__enter__ = lambda s: s
         bad_resp.__exit__ = lambda s, *a: None
-        with patch("geolocation.urllib.request.urlopen", return_value=bad_resp):
+        with patch("phantomeye.intel.geolocation.urllib.request.urlopen", return_value=bad_resp):
             result = geolocate_ip("1.2.3.4")
         assert result is None
 
@@ -127,7 +127,7 @@ class TestGeolocateIP:
         mock_resp = _make_response(payload)
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = lambda s, *a: None
-        with patch("geolocation.urllib.request.urlopen", return_value=mock_resp):
+        with patch("phantomeye.intel.geolocation.urllib.request.urlopen", return_value=mock_resp):
             result = geolocate_ip("1.2.3.4")
         assert result is not None
         assert result["country"] == "Unknown"

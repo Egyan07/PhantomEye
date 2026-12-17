@@ -41,14 +41,10 @@ def _reset_webapp_state(webapp):
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    import alerts
-    import config
-    import custom_feeds
-    import database
-    import feeds
-    import lookup
-    import scanner
-    import webapp
+    from phantomeye.core import config, custom_feeds, database
+    from phantomeye.detection import scanner
+    from phantomeye.intel import alerts, feeds, lookup
+    from phantomeye.server import webapp
 
     log_dir = tmp_path / "logs"
     feeds_dir = tmp_path / "feeds"
@@ -95,7 +91,7 @@ def env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def server(env):
-    import webapp
+    from phantomeye.server import webapp
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), webapp.PhantomHandler)
     httpd.daemon_threads = True
@@ -147,7 +143,7 @@ def _request(httpd, method, path, body=None, token=None, headers=None, raw_body=
 
 class TestPayloadHelpers:
     def test_overview_payload_shape(self, env):
-        import webapp
+        from phantomeye.server import webapp
 
         data = webapp._overview_payload()
         for key in (
@@ -181,7 +177,7 @@ class TestPayloadHelpers:
         assert data["feeds_total"] == len(webapp.THREAT_FEEDS)
 
     def test_feeds_payload_marks_stale_feeds(self, env):
-        import webapp
+        from phantomeye.server import webapp
 
         payload = webapp._feeds_payload()
         by_key = {f["key"]: f for f in payload["feeds"]}
@@ -190,7 +186,7 @@ class TestPayloadHelpers:
         assert by_key["openphish"]["state"] in ("pending", "stale")
 
     def test_feeds_payload_healthy_when_fresh(self, env, monkeypatch):
-        import webapp
+        from phantomeye.server import webapp
 
         monkeypatch.setattr(webapp, "check_stale_feeds", lambda: [])
         payload = webapp._feeds_payload()
@@ -199,7 +195,7 @@ class TestPayloadHelpers:
         assert payload["healthy"] == 1
 
     def test_api_lookup_adds_source_label(self, env, monkeypatch):
-        import webapp
+        from phantomeye.server import webapp
 
         monkeypatch.setattr(
             webapp,
@@ -220,7 +216,7 @@ class TestPayloadHelpers:
         assert payload["matches"][0]["source_label"] == "Feodo Tracker (Botnet C2 IPs)"
 
     def test_api_lookup_bulk_uses_labels_and_rejects_non_list(self, env, monkeypatch):
-        import webapp
+        from phantomeye.server import webapp
 
         monkeypatch.setattr(
             webapp,
@@ -242,21 +238,21 @@ class TestPayloadHelpers:
         assert status == 400
 
     def test_api_email_validates_empty_headers(self, env):
-        import webapp
+        from phantomeye.server import webapp
 
         status, payload = webapp.api_email({"headers": "   "})
         assert status == 400
         assert "error" in payload
 
     def test_api_scan_unknown_kind(self, env):
-        import webapp
+        from phantomeye.server import webapp
 
         status, payload = webapp.api_scan("bogus")
         assert status == 400
 
     def test_alert_status_and_allowlist(self, env):
-        import database
-        import webapp
+        from phantomeye.core import database
+        from phantomeye.server import webapp
 
         status, payload = webapp.api_alert_status({"id": 1, "status": "resolved"})
         assert status == 200
@@ -281,7 +277,7 @@ class TestPayloadHelpers:
         assert database.is_allowlisted("1.2.3.4", "ip") is False
 
     def test_scan_history_and_activity_persist(self, env):
-        import webapp
+        from phantomeye.server import webapp
 
         webapp._record_scan("firewall", 2)
         webapp._record_scan("connections", 1, 5)
@@ -298,7 +294,7 @@ class TestPayloadHelpers:
         assert any(a["message"] == "Test activity" for a in data["activity"])
 
     def test_overview_reads_monitor_heartbeat(self, env):
-        import webapp
+        from phantomeye.server import webapp
 
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         conn = sqlite3.connect(str(env))
@@ -320,8 +316,8 @@ class TestPayloadHelpers:
         }
 
     def test_settings_payload_update_and_validation(self, env, monkeypatch):
-        import config
-        import webapp
+        from phantomeye.core import config
+        from phantomeye.server import webapp
 
         webapp.api_allowlist_add({"value": "1.2.3.4", "type": "ip"})
         data = webapp._settings_payload()
@@ -384,7 +380,7 @@ class TestPayloadHelpers:
         assert "settings" in json.loads(raw)
 
     def test_custom_feed_validation_and_lifecycle(self, env):
-        import webapp
+        from phantomeye.server import webapp
 
         status, _ = webapp.api_add_custom_feed({"label": "Bad", "url": "ftp://x", "type": "ip", "format": "plain_ip"})
         assert status == 400
@@ -425,7 +421,7 @@ class TestPayloadHelpers:
 
 class TestJobRunner:
     def test_job_runs_once_and_records_result(self, env):
-        import webapp
+        from phantomeye.server import webapp
 
         gate = threading.Event()
 
@@ -454,7 +450,7 @@ class TestJobRunner:
         assert any(m["message"] == "step one" for m in snap["messages"])
 
     def test_failed_job_records_error(self, env):
-        import webapp
+        from phantomeye.server import webapp
 
         def work(emit, set_progress):
             raise RuntimeError("boom")
@@ -516,7 +512,7 @@ class TestHttpServer:
         assert status == 404
 
     def test_existing_instance_detected(self, server):
-        import webapp
+        from phantomeye.server import webapp
 
         url = webapp._existing_instance("127.0.0.1", server.server_address[1])
         assert url == f"http://127.0.0.1:{server.server_address[1]}/"
@@ -645,7 +641,7 @@ class TestHttpHardening:
         return match.group(1), html
 
     def test_host_header_validation(self, server):
-        import webapp
+        from phantomeye.server import webapp
 
         assert webapp._is_allowed_host("127.0.0.1:8080")
         assert webapp._is_allowed_host("localhost")
@@ -671,7 +667,7 @@ class TestHttpHardening:
         assert status == 403
 
     def test_oversized_body_returns_413(self, server):
-        import webapp
+        from phantomeye.server import webapp
 
         token, _ = self._index_token(server)
         conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
@@ -704,7 +700,7 @@ class TestHttpHardening:
         assert "Content-Length" in json.loads(raw)["error"]
 
     def test_mutation_rate_limit_returns_429(self, server, monkeypatch):
-        import webapp
+        from phantomeye.server import webapp
 
         monkeypatch.setattr(webapp, "RATE_LIMIT_MAX", 3)
         token, _ = self._index_token(server)
@@ -769,7 +765,7 @@ class TestEventsApi:
         assert status == 404
 
     def test_events_collect_requires_token_and_runs_job(self, env, server, monkeypatch):
-        import webapp
+        from phantomeye.server import webapp
 
         status, _, _ = _request(server, "POST", "/api/events/collect", body={})
         assert status == 403

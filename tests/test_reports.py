@@ -71,21 +71,21 @@ def _insert_alert(conn, **overrides):
 @pytest.fixture(autouse=True)
 def mock_env(tmp_path):
     with (
-        patch("config.LOG_DIR", str(tmp_path / "logs")),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-        patch("config.DB_PATH", str(tmp_path / "test.db")),
-        patch("config.ADMIN_PC", "TESTPC"),
-        patch("config.EMAIL_ENABLED", False),
-        patch("config.WHITELIST_IPS", []),
-        patch("config.WHITELIST_DOMAINS", []),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path / "logs")),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.config.DB_PATH", str(tmp_path / "test.db")),
+        patch("phantomeye.core.config.ADMIN_PC", "TESTPC"),
+        patch("phantomeye.core.config.EMAIL_ENABLED", False),
+        patch("phantomeye.core.config.WHITELIST_IPS", []),
+        patch("phantomeye.core.config.WHITELIST_DOMAINS", []),
     ):
         os.makedirs(str(tmp_path / "logs"), exist_ok=True)
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
         yield
 
 
-from reports import _build_html, _esc
+from phantomeye.intel.reports import _build_html, _esc
 
 # ---- TestHTMLEscape --------------------------------------------------------
 
@@ -175,8 +175,8 @@ class TestGenerateAlertReport:
         conn.close()
 
         out = str(tmp_path / "report.html")
-        with patch("reports.DB_PATH", db_path):
-            from reports import generate_alert_report
+        with patch("phantomeye.intel.reports.DB_PATH", db_path):
+            from phantomeye.intel.reports import generate_alert_report
 
             count = generate_alert_report(out)
         assert os.path.exists(out)
@@ -189,8 +189,8 @@ class TestGenerateAlertReport:
         conn.close()
 
         out = str(tmp_path / "report.html")
-        with patch("reports.DB_PATH", db_path):
-            from reports import generate_alert_report
+        with patch("phantomeye.intel.reports.DB_PATH", db_path):
+            from phantomeye.intel.reports import generate_alert_report
 
             count = generate_alert_report(out)
         assert count == 2
@@ -205,8 +205,8 @@ class TestGenerateAlertReport:
         conn.close()
 
         out = str(tmp_path / "report.html")
-        with patch("reports.DB_PATH", db_path):
-            from reports import generate_alert_report
+        with patch("phantomeye.intel.reports.DB_PATH", db_path):
+            from phantomeye.intel.reports import generate_alert_report
 
             generate_alert_report(out)
         with open(out, encoding="utf-8") as f:
@@ -220,8 +220,8 @@ class TestGenerateAlertReport:
         conn.close()
 
         out = str(tmp_path / "report.html")
-        with patch("reports.DB_PATH", db_path):
-            from reports import generate_alert_report
+        with patch("phantomeye.intel.reports.DB_PATH", db_path):
+            from phantomeye.intel.reports import generate_alert_report
 
             generate_alert_report(out)
         with open(out, encoding="utf-8") as f:

@@ -19,19 +19,19 @@ import pytest
 def mock_env(tmp_path):
     """Prevent logger from writing to C:\\SecurityLogs."""
     with (
-        patch("config.LOG_DIR", str(tmp_path / "logs")),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-        patch("config.DB_PATH", str(tmp_path / "phantom_eye.db")),
-        patch("config.WHITELIST_IPS", ["127.0.0.1"]),
-        patch("config.WHITELIST_DOMAINS", ["microsoft.com"]),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path / "logs")),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.config.DB_PATH", str(tmp_path / "phantom_eye.db")),
+        patch("phantomeye.core.config.WHITELIST_IPS", ["127.0.0.1"]),
+        patch("phantomeye.core.config.WHITELIST_DOMAINS", ["microsoft.com"]),
     ):
         os.makedirs(str(tmp_path / "logs"), exist_ok=True)
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
         yield
 
 
-from feeds import _detect_ip_column, parse_feed
+from phantomeye.intel.feeds import _detect_ip_column, parse_feed
 
 # ---------------------------------------------------------------------------
 #   _detect_ip_column

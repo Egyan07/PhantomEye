@@ -13,10 +13,10 @@
 
 import sqlite3
 
-from config import DB_PATH
-from database import is_allowlisted
-from feeds import feeds_loaded, get_ioc_cache, get_last_feed_time
-from utils import is_valid_domain, is_valid_ip, is_whitelisted
+from phantomeye.core.config import DB_PATH
+from phantomeye.core.database import is_allowlisted
+from phantomeye.core.utils import is_valid_domain, is_valid_ip, is_whitelisted
+from phantomeye.intel.feeds import feeds_loaded, get_ioc_cache, get_last_feed_time
 
 
 def is_ioc_known(value: str, ioc_type: str) -> bool:
@@ -67,7 +67,7 @@ def lookup_ioc(value: str, ioc_type: str = None) -> dict:
 
     # Auto-strip full URLs to hostname
     if value.startswith("http"):
-        from utils import extract_domain_from_url
+        from phantomeye.core.utils import extract_domain_from_url
 
         extracted = extract_domain_from_url(value)
         value = extracted if extracted else (value.replace("https://", "").replace("http://", "").split("/")[0])
@@ -171,7 +171,7 @@ def lookup_ioc(value: str, ioc_type: str = None) -> dict:
                 result["subdomain_match"] = candidate
             break
     except Exception as e:
-        from logger import log
+        from phantomeye.core.logger import log
 
         log.debug("Could not fetch IOC metadata for %s: %s", value, e)
     finally:
@@ -179,7 +179,7 @@ def lookup_ioc(value: str, ioc_type: str = None) -> dict:
 
     # --- Geolocation enrichment for IPs ---
     if ioc_type == "ip":
-        from geolocation import geolocate_ip
+        from phantomeye.intel.geolocation import geolocate_ip
 
         geo = geolocate_ip(value)
         if geo:

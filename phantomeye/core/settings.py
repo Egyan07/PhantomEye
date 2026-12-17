@@ -8,7 +8,7 @@
 import json
 import sqlite3
 
-import config
+from phantomeye.core import config
 
 _KEYS = (
     "admin_pc",

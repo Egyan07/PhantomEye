@@ -16,7 +16,7 @@ import os
 import re
 from urllib.parse import urlparse
 
-from config import WHITELIST_DOMAINS, WHITELIST_IPS
+from phantomeye.core.config import WHITELIST_DOMAINS, WHITELIST_IPS
 
 # Precomputed once so feed parsing does not rebuild them for every line.
 _WHITELIST_IPS_SET = frozenset(w.lower() for w in WHITELIST_IPS)

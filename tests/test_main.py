@@ -20,13 +20,13 @@ import pytest
 def mock_env(tmp_path):
     db_path = str(tmp_path / "phantom_eye.db")
     with (
-        patch("config.LOG_DIR", str(tmp_path)),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-        patch("config.DB_PATH", db_path),
-        patch("config.FIREWALL_LOG", str(tmp_path / "pfirewall.log")),
-        patch("config.WHITELIST_IPS", []),
-        patch("config.WHITELIST_DOMAINS", []),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path)),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.config.DB_PATH", db_path),
+        patch("phantomeye.core.config.FIREWALL_LOG", str(tmp_path / "pfirewall.log")),
+        patch("phantomeye.core.config.WHITELIST_IPS", []),
+        patch("phantomeye.core.config.WHITELIST_DOMAINS", []),
     ):
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
         yield tmp_path

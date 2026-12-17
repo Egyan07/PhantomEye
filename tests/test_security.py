@@ -25,30 +25,30 @@ import pytest
 def mock_config(tmp_path):
     """Provide minimal config so logger.py doesn't write to C:\\SecurityLogs."""
     with (
-        patch("config.LOG_DIR", str(tmp_path / "logs")),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-        patch("config.DB_PATH", str(tmp_path / "phantom_eye.db")),
-        patch("config.FIREWALL_LOG", str(tmp_path / "pfirewall.log")),
-        patch("config.FIREWALL_LOG_DAYS", 1),
-        patch("config.ADMIN_PC", "TESTPC"),
-        patch("config.ALERT_DEDUPE_HOURS", 24),
-        patch("config.EMAIL_ENABLED", False),
-        patch("config.WHITELIST_IPS", ["127.0.0.1", "0.0.0.0"]),
-        patch("config.WHITELIST_DOMAINS", ["microsoft.com", "google.com"]),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path / "logs")),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.config.DB_PATH", str(tmp_path / "phantom_eye.db")),
+        patch("phantomeye.core.config.FIREWALL_LOG", str(tmp_path / "pfirewall.log")),
+        patch("phantomeye.core.config.FIREWALL_LOG_DAYS", 1),
+        patch("phantomeye.core.config.ADMIN_PC", "TESTPC"),
+        patch("phantomeye.core.config.ALERT_DEDUPE_HOURS", 24),
+        patch("phantomeye.core.config.EMAIL_ENABLED", False),
+        patch("phantomeye.core.config.WHITELIST_IPS", ["127.0.0.1", "0.0.0.0"]),
+        patch("phantomeye.core.config.WHITELIST_DOMAINS", ["microsoft.com", "google.com"]),
     ):
         os.makedirs(str(tmp_path / "logs"), exist_ok=True)
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
         yield
 
 
-from scanner import analyse_email_headers
-from utils import (
+from phantomeye.core.utils import (
     extract_domain_from_url,
     is_valid_domain,
     is_valid_ip,
     is_whitelisted,
 )
+from phantomeye.detection.scanner import analyse_email_headers
 
 # Cache fixtures used by email header tests
 EMPTY_CACHE = {"ip": set(), "domain": set()}
@@ -148,28 +148,28 @@ class TestEmailHeaderInjection:
     def test_header_with_null_bytes(self):
         """Null bytes in email headers must not crash the analyser."""
         headers = "From: test\x00@evil.com\nReceived: from x (1.2.3.4)"
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(headers)
         assert isinstance(report, str)
 
     def test_header_with_huge_input(self):
         """A 100 000-char header must not crash and must return a string."""
         headers = "Received: " + "A" * 100000
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(headers)
         assert isinstance(report, str)
 
     def test_header_with_binary(self):
         """Binary-like content (all byte values) must not crash the analyser."""
         headers = bytes(range(256)).decode("utf-8", errors="replace")
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(headers)
         assert isinstance(report, str)
 
     def test_header_sql_injection(self):
         """SQL injection in a Received: header must not crash the analyser."""
         headers = "Received: from '; DROP TABLE alerts;-- (1.2.3.4)"
-        with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(headers)
         assert isinstance(report, str)
 
@@ -181,7 +181,7 @@ class TestEmailHeaderInjection:
 
 class TestHardening:
     def test_unsafe_feed_name_rejected(self, tmp_path, monkeypatch):
-        import feeds
+        from phantomeye.intel import feeds
 
         monkeypatch.setattr(feeds, "FEEDS_DIR", str(tmp_path))
         feed = {"url": "https://example.com/list.txt", "type": "ip", "format": "plain_ip"}
@@ -189,13 +189,19 @@ class TestHardening:
         assert not (tmp_path.parent / "escape.txt").exists()
 
     def test_desktop_alert_rejects_bad_machine_name(self):
-        from alerts import _notify_desktop
+        from phantomeye.intel.alerts import _notify_desktop
 
-        with patch("settings.get_str", return_value="bad name"), patch("alerts.subprocess.run") as run:
+        with (
+            patch("phantomeye.core.settings.get_str", return_value="bad name"),
+            patch("phantomeye.intel.alerts.subprocess.run") as run,
+        ):
             _notify_desktop("HIGH", "Test alert", "1.2.3.4")
             run.assert_not_called()
 
-        with patch("settings.get_str", return_value="ADMIN-PC"), patch("alerts.subprocess.run") as run:
+        with (
+            patch("phantomeye.core.settings.get_str", return_value="ADMIN-PC"),
+            patch("phantomeye.intel.alerts.subprocess.run") as run,
+        ):
             _notify_desktop("HIGH", "Test alert", "1.2.3.4")
             run.assert_called_once()
             argv = run.call_args[0][0]
@@ -203,7 +209,7 @@ class TestHardening:
             assert argv[1] == "ADMIN-PC"
 
     def test_custom_feed_url_validation(self):
-        from custom_feeds import _valid_url
+        from phantomeye.core.custom_feeds import _valid_url
 
         assert _valid_url("https://example.com/feed.txt")
         assert not _valid_url("https://user:pass@example.com/feed.txt")
@@ -212,7 +218,7 @@ class TestHardening:
         assert not _valid_url("https://example.com/" + "a" * 3000)
 
     def test_rust_scanner_timeout_returns_none(self):
-        import scanner
+        from phantomeye.detection import scanner
 
         class FakeProc:
             def __init__(self):
@@ -229,8 +235,8 @@ class TestHardening:
         proc = FakeProc()
         with (
             patch.object(scanner, "_rust_scanner_path", return_value="phantom_logscan.exe"),
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("scanner.subprocess.Popen", return_value=proc),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.detection.scanner.subprocess.Popen", return_value=proc),
         ):
             assert scanner._scan_firewall_with_rust("pfirewall.log", "2026-01-01 00:00:00") is None
         assert proc.killed

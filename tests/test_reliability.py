@@ -21,13 +21,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    import alerts
-    import config
-    import custom_feeds
-    import database
-    import feeds
-    import lookup
-    import scanner
+    from phantomeye.core import config, custom_feeds, database
+    from phantomeye.detection import scanner
+    from phantomeye.intel import alerts, feeds, lookup
 
     log_dir = tmp_path / "logs"
     feeds_dir = tmp_path / "feeds"
@@ -66,7 +62,7 @@ def env(tmp_path, monkeypatch):
 
 
 def _mark_feeds_healthy(db_path: str) -> None:
-    from config import THREAT_FEEDS
+    from phantomeye.core.config import THREAT_FEEDS
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     conn = sqlite3.connect(db_path)
@@ -89,13 +85,13 @@ def _mark_feeds_healthy(db_path: str) -> None:
 
 class TestSchemaAndRecovery:
     def test_schema_version_is_set(self, env):
-        import database
+        from phantomeye.core import database
 
         assert database.SCHEMA_VERSION == 2
         assert database.get_schema_version() == database.SCHEMA_VERSION
 
     def test_newer_schema_is_rejected(self, env):
-        import database
+        from phantomeye.core import database
 
         conn = sqlite3.connect(env["db_path"])
         conn.execute("PRAGMA user_version = 99")
@@ -105,7 +101,7 @@ class TestSchemaAndRecovery:
             database.init_database()
 
     def test_corrupt_database_is_quarantined(self, env):
-        import database
+        from phantomeye.core import database
 
         db_path = env["db_path"]
         with open(db_path, "wb") as f:
@@ -125,7 +121,7 @@ class TestSchemaAndRecovery:
 
 class TestBackupRestore:
     def test_backup_and_restore_roundtrip(self, env):
-        import database
+        from phantomeye.core import database
 
         conn = sqlite3.connect(env["db_path"])
         conn.execute(
@@ -153,7 +149,7 @@ class TestBackupRestore:
             conn.close()
 
     def test_restore_rejects_invalid_backup(self, env, tmp_path):
-        import database
+        from phantomeye.core import database
 
         bad = tmp_path / "bad.db"
         bad.write_text("not a database", encoding="utf-8")
@@ -161,7 +157,7 @@ class TestBackupRestore:
             database.restore_database(str(bad))
 
     def test_restore_rejects_missing_file(self, env, tmp_path):
-        import database
+        from phantomeye.core import database
 
         with pytest.raises(FileNotFoundError):
             database.restore_database(str(tmp_path / "missing.db"))
@@ -229,8 +225,8 @@ class TestDiagnostics:
 
     def test_doctor_reports_details(self, env, monkeypatch, capsys):
         import main
-        import monitor
-        import utils
+        from phantomeye.core import utils
+        from phantomeye.detection import monitor
 
         _mark_feeds_healthy(env["db_path"])
         env["firewall_log"].write_text("# empty\n", encoding="utf-8")
@@ -252,8 +248,8 @@ class TestDiagnostics:
 
     def test_doctor_flags_missing_monitor(self, env, monkeypatch, capsys):
         import main
-        import monitor
-        import utils
+        from phantomeye.core import utils
+        from phantomeye.detection import monitor
 
         _mark_feeds_healthy(env["db_path"])
         env["firewall_log"].write_text("# empty\n", encoding="utf-8")
@@ -274,7 +270,7 @@ class TestDiagnostics:
 
 class TestWindowsFlows:
     def test_is_admin_returns_bool(self):
-        from utils import is_admin
+        from phantomeye.core.utils import is_admin
 
         assert isinstance(is_admin(), bool)
 
@@ -303,7 +299,7 @@ class TestWindowsFlows:
 
 class TestPerformance:
     def test_large_firewall_log_scan(self, env):
-        from scanner import scan_firewall_logs
+        from phantomeye.detection.scanner import scan_firewall_logs
 
         now = datetime.now()
         stamp = now.strftime("%Y-%m-%d %H:%M:%S")
@@ -312,7 +308,7 @@ class TestPerformance:
         env["firewall_log"].write_text("\n".join(lines) + "\n", encoding="utf-8")
 
         cache = {"ip": {"185.234.1.1"}, "domain": set()}
-        with patch("lookup.get_ioc_cache", return_value=cache):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=cache):
             start = time.perf_counter()
             hits = scan_firewall_logs()
             elapsed = time.perf_counter() - start
@@ -321,7 +317,7 @@ class TestPerformance:
         assert elapsed < 10
 
     def test_large_feed_parse(self, env):
-        from feeds import parse_feed
+        from phantomeye.intel.feeds import parse_feed
 
         lines = [f"11.{(i >> 16) & 255}.{(i >> 8) & 255}.{i & 255}" for i in range(50000)]
         content = "\n".join(lines)

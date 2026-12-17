@@ -19,19 +19,19 @@ import pytest
 @pytest.fixture(autouse=True)
 def mock_env(tmp_path):
     with (
-        patch("config.LOG_DIR", str(tmp_path / "logs")),
-        patch("config.FEEDS_DIR", str(tmp_path / "feeds")),
-        patch("config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
-        patch("config.DB_PATH", str(tmp_path / "phantom_eye.db")),
-        patch("config.WHITELIST_IPS", ["127.0.0.1"]),
-        patch("config.WHITELIST_DOMAINS", ["microsoft.com"]),
+        patch("phantomeye.core.config.LOG_DIR", str(tmp_path / "logs")),
+        patch("phantomeye.core.config.FEEDS_DIR", str(tmp_path / "feeds")),
+        patch("phantomeye.core.config.LOG_FILE", str(tmp_path / "phantom_eye.log")),
+        patch("phantomeye.core.config.DB_PATH", str(tmp_path / "phantom_eye.db")),
+        patch("phantomeye.core.config.WHITELIST_IPS", ["127.0.0.1"]),
+        patch("phantomeye.core.config.WHITELIST_DOMAINS", ["microsoft.com"]),
     ):
         os.makedirs(str(tmp_path / "logs"), exist_ok=True)
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
         yield
 
 
-from lookup import format_lookup_result, is_ioc_known, lookup_ioc
+from phantomeye.intel.lookup import format_lookup_result, is_ioc_known, lookup_ioc
 
 SAMPLE_CACHE = {
     "ip": {"185.234.1.1", "5.5.5.5"},
@@ -46,41 +46,41 @@ SAMPLE_CACHE = {
 
 class TestIsIOCKnown:
     def test_ip_hit(self):
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             assert is_ioc_known("185.234.1.1", "ip")
 
     def test_ip_miss(self):
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             assert not is_ioc_known("1.2.3.4", "ip")
 
     def test_domain_exact_hit(self):
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             assert is_ioc_known("evil.ru", "domain")
 
     def test_domain_subdomain_hit(self):
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             # sub.evil.ru → parent evil.ru is in cache
             assert is_ioc_known("sub.evil.ru", "domain")
 
     def test_domain_deep_subdomain_hit(self):
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             assert is_ioc_known("a.b.evil.ru", "domain")
 
     def test_domain_miss(self):
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             assert not is_ioc_known("safe.com", "domain")
 
     def test_case_insensitive(self):
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             assert is_ioc_known("EVIL.RU", "domain")
             assert is_ioc_known("185.234.1.1", "ip")
 
     def test_unknown_type(self):
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             assert not is_ioc_known("evil.ru", "url")
 
     def test_empty_value(self):
-        with patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
+        with patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE):
             assert not is_ioc_known("", "domain")
 
 
@@ -92,9 +92,9 @@ class TestIsIOCKnown:
 class TestLookupIOC:
     def test_empty_query_returns_error(self):
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("lookup.feeds_loaded", return_value=1000),
-            patch("lookup.get_last_feed_time", return_value="2024-01-01"),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.intel.lookup.feeds_loaded", return_value=1000),
+            patch("phantomeye.intel.lookup.get_last_feed_time", return_value="2024-01-01"),
         ):
             result = lookup_ioc("")
             assert result["error"] is not None
@@ -102,9 +102,9 @@ class TestLookupIOC:
 
     def test_clean_ip(self):
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("lookup.feeds_loaded", return_value=1000),
-            patch("lookup.get_last_feed_time", return_value="2024-01-01"),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.intel.lookup.feeds_loaded", return_value=1000),
+            patch("phantomeye.intel.lookup.get_last_feed_time", return_value="2024-01-01"),
         ):
             result = lookup_ioc("1.2.3.4")
             assert not result["found"]
@@ -112,10 +112,10 @@ class TestLookupIOC:
 
     def test_malicious_ip(self):
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("lookup.feeds_loaded", return_value=1000),
-            patch("lookup.get_last_feed_time", return_value="2024-01-01"),
-            patch("lookup.sqlite3"),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.intel.lookup.feeds_loaded", return_value=1000),
+            patch("phantomeye.intel.lookup.get_last_feed_time", return_value="2024-01-01"),
+            patch("phantomeye.intel.lookup.sqlite3"),
         ):
             result = lookup_ioc("185.234.1.1")
             assert result["found"]
@@ -123,10 +123,10 @@ class TestLookupIOC:
 
     def test_url_auto_stripped(self):
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("lookup.feeds_loaded", return_value=1000),
-            patch("lookup.get_last_feed_time", return_value="2024-01-01"),
-            patch("lookup.sqlite3"),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.intel.lookup.feeds_loaded", return_value=1000),
+            patch("phantomeye.intel.lookup.get_last_feed_time", return_value="2024-01-01"),
+            patch("phantomeye.intel.lookup.sqlite3"),
         ):
             result = lookup_ioc("https://evil.ru/malware")
             assert result["found"]
@@ -134,37 +134,37 @@ class TestLookupIOC:
 
     def test_zero_feeds_warning(self):
         with (
-            patch("lookup.get_ioc_cache", return_value={"ip": set(), "domain": set()}),
-            patch("lookup.feeds_loaded", return_value=0),
-            patch("lookup.get_last_feed_time", return_value="Never"),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value={"ip": set(), "domain": set()}),
+            patch("phantomeye.intel.lookup.feeds_loaded", return_value=0),
+            patch("phantomeye.intel.lookup.get_last_feed_time", return_value="Never"),
         ):
             result = lookup_ioc("1.2.3.4")
             assert result["zero_feeds_warning"]
 
     def test_type_auto_detection_ip(self):
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("lookup.feeds_loaded", return_value=1000),
-            patch("lookup.get_last_feed_time", return_value="2024-01-01"),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.intel.lookup.feeds_loaded", return_value=1000),
+            patch("phantomeye.intel.lookup.get_last_feed_time", return_value="2024-01-01"),
         ):
             result = lookup_ioc("8.8.8.8")
             assert result["type"] == "ip"
 
     def test_type_auto_detection_domain(self):
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("lookup.feeds_loaded", return_value=1000),
-            patch("lookup.get_last_feed_time", return_value="2024-01-01"),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.intel.lookup.feeds_loaded", return_value=1000),
+            patch("phantomeye.intel.lookup.get_last_feed_time", return_value="2024-01-01"),
         ):
             result = lookup_ioc("safe.com")
             assert result["type"] == "domain"
 
     def test_allowlisted_ip_flag(self):
         with (
-            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
-            patch("lookup.feeds_loaded", return_value=1000),
-            patch("lookup.get_last_feed_time", return_value="2024-01-01"),
-            patch("lookup.is_allowlisted", return_value=True),
+            patch("phantomeye.intel.lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("phantomeye.intel.lookup.feeds_loaded", return_value=1000),
+            patch("phantomeye.intel.lookup.get_last_feed_time", return_value="2024-01-01"),
+            patch("phantomeye.intel.lookup.is_allowlisted", return_value=True),
         ):
             result = lookup_ioc("1.2.3.4")
             assert result["allowlisted"] is True

@@ -29,10 +29,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 
-from config import DB_PATH, FEED_REFRESH_HOURS, FEEDS_DIR, THREAT_FEEDS, VERSION
-from custom_feeds import load_custom_feeds
-from logger import log
-from utils import (
+from phantomeye.core.config import DB_PATH, FEED_REFRESH_HOURS, FEEDS_DIR, THREAT_FEEDS, VERSION
+from phantomeye.core.custom_feeds import load_custom_feeds
+from phantomeye.core.logger import log
+from phantomeye.core.utils import (
     extract_domain_from_url,
     is_private_ip,
     is_valid_domain,

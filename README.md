@@ -97,7 +97,7 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | Feed update progress | Live progress bar and log while feeds download and are ingested |
 | IOC blocklist export | Export all malicious IPs as a firewall-ready text file |
 | Global search | Press `/` in the top bar to jump to a lookup or filter alerts |
-| Settings page | Machine name, web port, monitor interval, email, firewall log path, allowlist, and live health in the dashboard; values are stored in SQLite over `config.py` defaults |
+| Settings page | Machine name, web port, monitor interval, email, firewall log path, allowlist, and live health in the dashboard; values are stored in SQLite over `phantomeye/core/config.py` defaults |
 | First-run checklist | Overview checklist shows machine name, firewall log, feeds, live monitor, admin rights, and optional email setup |
 
 ### Developer Experience
@@ -172,7 +172,7 @@ Open PhantomEye at any time with the **PhantomEye** shortcut on your Desktop or 
 git clone https://github.com/Egyan07/PhantomEye.git
 cd PhantomEye
 
-# Edit config.py and set ADMIN_PC to your machine name
+# Edit phantomeye/core/config.py and set ADMIN_PC to your machine name
 
 # Update feeds
 python main.py --update-feeds
@@ -253,16 +253,27 @@ CI runs the suite on Ubuntu (Python 3.10, 3.11, 3.12, 3.13) and Windows (Python 
     └───────────┘        └───────────┘        └───────────┘
 ```
 
+Project layout:
+
+```
+main.py                  CLI entry point and launcher
+phantomeye/
+  core/                  config, logger, utils, settings, database, custom_feeds
+  intel/                 feeds, lookup, geolocation, alerts, reports
+  detection/             scanner, behavior, monitor, siem
+  server/                webapp
+web/                     dashboard HTML, CSS, JS, fonts, icons
+tests/                   pytest suite
+```
+
 Key files:
 
-- `webapp.py` — local HTTP server, JSON API, background jobs, session token check
+- `main.py` — CLI entry point and launcher
+- `phantomeye/core/` — `config.py`, `logger.py`, `utils.py`, `settings.py`, `database.py`, `custom_feeds.py`
+- `phantomeye/intel/` — `feeds.py`, `lookup.py`, `geolocation.py`, `alerts.py`, `reports.py`
+- `phantomeye/detection/` — `scanner.py`, `behavior.py`, `monitor.py`, `siem.py`
+- `phantomeye/server/webapp.py` — local HTTP server, JSON API, background jobs, session token check
 - `web/` — `index.html`, `assets/app.css`, `assets/app.js`, self-hosted Geist fonts, favicon
-- `database.py` — SQLite schema (`iocs`, `ioc_sources`, `alerts`, `feed_status`, `connection_observations`, `events`, and operational tables) and migration
-- `feeds.py` — feed download, parsing, ingestion, pruning, caches
-- `lookup.py` — lookup engine against the in-memory cache with source metadata
-- `behavior.py` — heuristic behavior checks for connections, firewall bursts, DNS anomalies, and beaconing
-- `siem.py` — local Windows Event Log / Sysmon collection, SQLite storage, retention, and alert timeline correlation
-- `scanner.py`, `monitor.py`, `geolocation.py`, `reports.py`, `alerts.py`, `custom_feeds.py`, `utils.py`
 
 ---
 
@@ -291,7 +302,7 @@ Key files:
 
 ## Configuration
 
-`config.py` holds the defaults. Use **Settings** in the dashboard for normal changes; saved values go to the SQLite `settings` table and override the defaults. Log folder and database path stay in `config.py` so the app does not move data by accident. The web port applies after a restart.
+`phantomeye/core/config.py` holds the defaults. Use **Settings** in the dashboard for normal changes; saved values go to the SQLite `settings` table and override the defaults. Log folder and database path stay in `phantomeye/core/config.py` so the app does not move data by accident. The web port applies after a restart.
 
 | Setting | Default | Description |
 |---|---|---|

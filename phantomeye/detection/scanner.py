@@ -23,14 +23,14 @@ import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import lookup
-import settings
-from alerts import record_alert
-from behavior import detect_dns_behavior, detect_firewall_behavior
-from config import DB_PATH, FIREWALL_LOG, FIREWALL_LOG_DAYS
-from logger import log
-from lookup import is_ioc_known
-from utils import is_private_ip, is_valid_domain, is_valid_ip, is_whitelisted
+from phantomeye.core import settings
+from phantomeye.core.config import DB_PATH, FIREWALL_LOG, FIREWALL_LOG_DAYS
+from phantomeye.core.logger import log
+from phantomeye.core.utils import is_private_ip, is_valid_domain, is_valid_ip, is_whitelisted
+from phantomeye.detection.behavior import detect_dns_behavior, detect_firewall_behavior
+from phantomeye.intel import lookup
+from phantomeye.intel.alerts import record_alert
+from phantomeye.intel.lookup import is_ioc_known
 
 # ---------------------------------------------------------------------------
 #   Shared helper
@@ -69,7 +69,7 @@ def _record_and_commit(
 
 def _rust_scanner_path() -> str | None:
     """Return the built Rust firewall-log scanner path, or None."""
-    root = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parents[2]
     names = (
         ["phantom_logscan.exe", "phantom_logscan"] if os.name == "nt" else ["phantom_logscan", "phantom_logscan.exe"]
     )

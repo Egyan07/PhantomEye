@@ -18,9 +18,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    import alerts
-    import config
-    import database
+    from phantomeye.core import config, database
+    from phantomeye.intel import alerts
 
     db_path = tmp_path / "phantom_eye.db"
     log_dir = tmp_path / "logs"
@@ -32,7 +31,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(alerts, "EMAIL_ENABLED", False)
     monkeypatch.setattr(alerts, "_notify_desktop", lambda *a, **k: None)
     database.init_database()
-    import behavior
+    from phantomeye.detection import behavior
 
     behavior.reset_state()
     yield db_path
@@ -55,7 +54,7 @@ def _ts(dt):
 
 class TestBehaviorChecks:
     def test_suspicious_port_alert_and_dedupe(self, env):
-        import behavior
+        from phantomeye.detection import behavior
 
         conn = sqlite3.connect(str(env))
         try:
@@ -85,7 +84,7 @@ class TestBehaviorChecks:
             conn.close()
 
     def test_normal_port_ignored(self, env):
-        import behavior
+        from phantomeye.detection import behavior
 
         conn = sqlite3.connect(str(env))
         try:
@@ -98,7 +97,7 @@ class TestBehaviorChecks:
             conn.close()
 
     def test_firewall_burst_and_suspicious_port(self, tmp_path, env):
-        import behavior
+        from phantomeye.detection import behavior
 
         now = datetime.now().replace(microsecond=0)
         lines = ["#Fields: date time action protocol src-ip dst-ip src-port dst-port"]
@@ -128,7 +127,7 @@ class TestBehaviorChecks:
             conn.close()
 
     def test_beaconing_detected(self, env):
-        import behavior
+        from phantomeye.detection import behavior
 
         now = datetime.now().replace(microsecond=0)
         times = [now - timedelta(minutes=m) for m in (4, 3, 2, 1)]
@@ -158,7 +157,7 @@ class TestBehaviorChecks:
             conn.close()
 
     def test_irregular_connections_not_beaconing(self, env):
-        import behavior
+        from phantomeye.detection import behavior
 
         now = datetime.now().replace(microsecond=0)
         times = [now - timedelta(seconds=s) for s in (500, 480, 80, 50)]
@@ -176,7 +175,7 @@ class TestBehaviorChecks:
             conn.close()
 
     def test_dns_long_label_and_subdomain_flood(self, env):
-        import behavior
+        from phantomeye.detection import behavior
 
         long_domain = "a" * 45 + ".example.com"
         flood = [f"s{i}.flood-domain.xyz" for i in range(20)]
@@ -196,8 +195,7 @@ class TestBehaviorChecks:
             conn.close()
 
     def test_scan_now_records_suspicious_port(self, env):
-        import behavior
-        import monitor
+        from phantomeye.detection import behavior, monitor
 
         connections = [
             {
