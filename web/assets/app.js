@@ -3,7 +3,7 @@
   "use strict";
 
   const TOKEN = document.querySelector('meta[name="phantom-token"]').content;
-  const VIEWS = ["overview", "lookup", "email", "alerts", "feeds", "connections"];
+  const VIEWS = ["overview", "lookup", "email", "alerts", "feeds", "connections", "settings", "about"];
   const PAGE_TITLES = {
     overview: "Threat overview",
     lookup: "IP / Domain Lookup",
@@ -11,6 +11,8 @@
     alerts: "Alert History",
     feeds: "Feed Status",
     connections: "Connection Monitor",
+    settings: "Settings",
+    about: "About",
   };
   const FEED_TYPE_LABEL = { ip: "IP", domain: "Domain" };
 
@@ -37,6 +39,7 @@
     stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
     eye: '<path d="M2 12c3-4.5 6.3-6.8 10-6.8S19 7.5 22 12c-3 4.5-6.3 6.8-10 6.8S5 16.5 2 12Z"/><circle cx="12" cy="12" r="2.8"/>',
     ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   };
 
   const state = {
@@ -495,12 +498,18 @@
       : emptyState("activity", "No scans yet", "Run a firewall or DNS scan to start history.");
 
     const conn = data.connections;
+    const connRunning = !!(conn && conn.running);
+    const connState = conn
+      ? (connRunning ? "Monitor running" : "Monitor stopped") +
+        (conn.scanned_at ? " · last check " + timeAgo(conn.scanned_at) : "")
+      : "";
     const connHtml = conn
       ? '<div class="lookup" style="display:flex;align-items:center;gap:12px">' +
-        '<span class="dot ' + (conn.threats > 0 ? "red" : "") + '"></span>' +
+        '<span class="dot ' + (conn.threats > 0 ? "red" : (connRunning ? "" : "idle")) + '"></span>' +
         '<div style="flex:1"><div style="font-size:12.5px;font-weight:500">' +
         fmtNumber(conn.count) + " public TCP connection" + (conn.count === 1 ? "" : "s") + "</div>" +
         '<div style="font-size:11.5px;color:var(--muted);margin-top:1px">' +
+        esc(connState) + " · " +
         (conn.threats > 0 ? conn.threats + " match known-bad indicators" : "0 match known-bad indicators") +
         "</div></div>" +
         '<button class="btn btn-ghost btn-sm" type="button" data-action="open-monitor">Open</button></div>'
@@ -511,6 +520,18 @@
 
     const scanDisabled = data.job && data.job.running ? " disabled" : "";
     const pulseCount = (data.alerts_24h || []).length;
+    const cl = data.checklist;
+    const checklistHtml = cl && !cl.complete
+      ? '<section class="card" style="margin-bottom:14px"><div class="card-head"><span class="card-title">First-run checklist</span>' +
+        '<span class="card-meta">' + cl.items.filter(function (i) { return i.ok; }).length + " of " + cl.items.length + " ready</span>" +
+        '<a class="card-link" href="#/settings">Open settings ' + icon("chevronRight", 12) + "</a></div>" +
+        '<div class="card-body">' + cl.items.map(function (i) {
+          return '<div class="feed-row" style="grid-template-columns:12px 1fr auto;gap:10px">' +
+            '<span class="dot ' + (i.ok ? "" : "amber") + '"></span>' +
+            '<span class="feed-name"><b>' + esc(i.label) + (i.optional ? " <span style=\"color:var(--muted);font-weight:400\">(optional)</span>" : "") + '</b><span>' + esc(i.detail) + "</span></span>" +
+            '<span class="feed-status ' + (i.ok ? "" : "amber") + '">' + (i.ok ? "Ready" : "Needs attention") + "</span></div>";
+        }).join("") + "</div></section>"
+      : "";
 
     return (
       '<div class="page-head"><div><h1>Threat overview</h1>' +
@@ -534,6 +555,7 @@
       " alert" + (pulseCount === 1 ? "" : "s") + "</span></div>" + pulseSvg(data) +
       '<div class="pulse-foot"><span>-24h</span><span>-18h</span><span>-12h</span><span>-6h</span><span>now</span></div></div>' +
       "</section>" +
+      checklistHtml +
       '<section class="stats">' +
       '<div class="stat"><div class="stat-label">Indicators loaded</div><div class="stat-value">' + fmtNumber(data.total_iocs) +
       ' <small>' + esc(data.last_feed_time && data.last_feed_time !== "Never" ? "updated " + timeAgo(data.last_feed_time) : "no feed data") + "</small></div></div>" +
@@ -854,7 +876,11 @@
       '<button class="chip-btn" type="button" data-example="https://example.com/file">https://example.com/file</button></div>' +
       "</div></section>" +
       '<div id="lookup-result">' +
-      (state.lookupResult ? renderLookupResultHtml(state.lookupResult) : "") +
+      (state.lookupResult
+        ? renderLookupResultHtml(state.lookupResult)
+        : '<section class="card" style="margin-bottom:14px">' +
+          emptyState("search", "No lookup yet", "Enter an IP address, domain, or URL above, or pick an example. Results show the verdict and every feed that matches.") +
+          "</section>") +
       "</div>" +
       '<section class="card"><div class="card-head"><span class="card-title">Bulk lookup</span><span class="card-meta">up to 500 lines</span></div>' +
       '<div class="card-body"><textarea class="input" id="bulk-input" rows="5" placeholder="Paste multiple IPs or domains, one per line…" spellcheck="false"></textarea>' +
@@ -1007,9 +1033,12 @@
   //   Alerts
   // -------------------------------------------------------------------------
 
-  function alertRowsHtml(alerts) {
+  function alertRowsHtml(alerts, filtering) {
     if (!alerts.length) {
-      return '<tr><td colspan="7">' + emptyState("shield", "No alerts found", "Scan the firewall, check the DNS cache, or wait for the morning scan.") + "</td></tr>";
+      if (filtering) {
+        return '<tr><td colspan="7">' + emptyState("search", "No matching alerts", "Try a different search or status filter.") + "</td></tr>";
+      }
+      return '<tr><td colspan="7">' + emptyState("shield", "No alerts yet", "Run a firewall or DNS scan, or wait for the morning scan. New matches appear here.") + "</td></tr>";
     }
     const statuses = [
       ["new", "New"],
@@ -1093,7 +1122,7 @@
         return [a.timestamp, a.severity, a.alert_type, a.ioc_value, a.ioc_type, a.source_feed, a.source_label, a.context, a.details, a.status]
           .some(function (v) { return String(v || "").toLowerCase().indexOf(q) >= 0; });
       });
-      $("#alerts-body", view).innerHTML = alertRowsHtml(list);
+      $("#alerts-body", view).innerHTML = alertRowsHtml(list, Boolean(q || statusVal !== "all"));
       $("#alerts-count", view).textContent = "Showing " + list.length + " of " + state.alertsCache.length + " alerts";
       const clearBtn = $("#alerts-clear", view);
       if (clearBtn) clearBtn.disabled = state.alertsCache.length === 0;
@@ -1183,7 +1212,7 @@
 
   function feedRowsHtml(feeds) {
     if (!feeds || !feeds.length) {
-      return '<tr><td colspan="6">' + emptyState("database", "No feeds configured") + "</td></tr>";
+      return '<tr><td colspan="6">' + emptyState("database", "No feeds configured", "Run Update feeds to load the built-in sources, or add a custom feed below.") + "</td></tr>";
     }
     return feeds.map(function (f) {
       const info = feedStateInfo(f);
@@ -1531,6 +1560,193 @@
   }
 
   // -------------------------------------------------------------------------
+  //   Settings
+  // -------------------------------------------------------------------------
+
+  function healthRow(label, ok, detail) {
+    return '<div class="feed-row" style="grid-template-columns:12px 1fr auto;gap:10px">' +
+      '<span class="dot ' + (ok ? "" : "amber") + '"></span>' +
+      '<span class="feed-name"><b>' + esc(label) + '</b><span>' + esc(detail || "") + "</span></span>" +
+      '<span class="feed-status ' + (ok ? "" : "amber") + '">' + (ok ? "OK" : "Check") + "</span></div>";
+  }
+
+  async function renderSettings() {
+    const view = $("#view");
+    view.innerHTML = loadingRow("Loading settings…");
+    let data;
+    try {
+      data = await api("/api/settings");
+    } catch (e) {
+      view.innerHTML = '<section class="card">' + emptyState("alert", "Could not load settings", e.message) + "</section>";
+      return;
+    }
+    const s = data.settings;
+    const h = data.health;
+    const paths = data.paths;
+    const allowlist = data.allowlist || [];
+    const allowRows = allowlist.length
+      ? allowlist.map(function (a) {
+          return '<div class="feed-row" style="grid-template-columns:1fr auto auto;gap:10px">' +
+            '<span><b class="mono">' + esc(a.value) + '</b> <span class="cell-sub">' + esc(String(a.type || "").toUpperCase()) + "</span></span>" +
+            '<span class="feed-time">' + esc(a.added_at ? fmtTime(a.added_at) : "—") + "</span>" +
+            '<button class="mini-btn" type="button" data-allow-remove="' + esc(a.value) + '" data-allow-type="' + esc(a.type) + '" title="Remove from allowlist" aria-label="Remove from allowlist">' + icon("trash", 13) + "</button></div>";
+        }).join("")
+      : emptyState("ban", "Allowlist is empty", "Allowlist indicators from Alerts or Lookup to suppress future alerts.");
+
+    view.innerHTML =
+      '<div class="page-head"><div><h1>Settings</h1>' +
+      '<div class="sub">Local configuration stored in SQLite. <span class="mono">config.py</span> remains the default.</div></div></div>' +
+      '<form id="settings-form">' +
+      '<div class="grid"><div class="col">' +
+      '<section class="card"><div class="card-head"><span class="card-title">General</span><span class="card-meta">machine + port</span></div><div class="card-body">' +
+      '<div class="field"><label for="set-admin-pc">Machine name</label><input class="input" id="set-admin-pc" type="text" value="' + esc(s.admin_pc) + '" maxlength="64" autocomplete="off"><div class="hint">Used for desktop alert popups (msg.exe).</div></div>' +
+      '<div class="field"><label for="set-web-port">Web port</label><input class="input" id="set-web-port" type="number" min="1024" max="65535" value="' + esc(s.web_port) + '"><div class="hint">Restart PhantomEye to apply a new port.</div></div>' +
+      '</div></section>' +
+      '<section class="card"><div class="card-head"><span class="card-title">Monitoring</span><span class="card-meta">live checks</span></div><div class="card-body">' +
+      '<label style="display:flex;align-items:center;gap:10px;font-size:12.5px"><input type="checkbox" id="set-mon-enabled"' + (s.connection_monitor_enabled ? " checked" : "") + '> Enable background connection monitor</label>' +
+      '<div class="field" style="margin-top:12px"><label for="set-mon-seconds">Check interval (seconds)</label><input class="input" id="set-mon-seconds" type="number" min="2" max="3600" value="' + esc(s.connection_monitor_seconds) + '"><div class="hint">Applies to the running monitor on its next cycle.</div></div>' +
+      '</div></section>' +
+      '<section class="card"><div class="card-head"><span class="card-title">Email alerts</span><span class="card-meta">optional</span></div><div class="card-body">' +
+      '<label style="display:flex;align-items:center;gap:10px;font-size:12.5px"><input type="checkbox" id="set-email-enabled"' + (s.email_enabled ? " checked" : "") + '> Enable email alerts</label>' +
+      '<div class="field" style="margin-top:12px"><label for="set-email-from">From address</label><input class="input" id="set-email-from" type="email" value="' + esc(s.email_from) + '" autocomplete="off"></div>' +
+      '<div class="field"><label for="set-email-to">To address</label><input class="input" id="set-email-to" type="email" value="' + esc(s.email_to) + '" autocomplete="off"></div>' +
+      '<div class="field"><label for="set-email-smtp">SMTP server</label><input class="input" id="set-email-smtp" type="text" value="' + esc(s.email_smtp_server) + '" autocomplete="off"></div>' +
+      '<div class="field"><label for="set-email-port">SMTP port</label><input class="input" id="set-email-port" type="number" min="1" max="65535" value="' + esc(s.email_smtp_port) + '"></div>' +
+      '<div class="note-box">' + (h.email_password_set ? "SMTP password found in the Windows environment variable." : "SMTP password is not set. Set PHANTOMEYE_EMAIL_PASSWORD in Windows before enabling email.") + '</div>' +
+      '</div></section>' +
+      '</div><div class="col">' +
+      '<section class="card"><div class="card-head"><span class="card-title">Firewall and paths</span><span class="card-meta">restart for data paths</span></div><div class="card-body">' +
+      '<div class="field"><label for="set-fw-path">Firewall log path</label><input class="input" id="set-fw-path" type="text" value="' + esc(s.firewall_log) + '"></div>' +
+      '<div class="field"><label for="set-fw-days">Firewall log days</label><input class="input" id="set-fw-days" type="number" min="1" max="365" value="' + esc(s.firewall_log_days) + '"></div>' +
+      '<div class="kv-grid" style="padding:0">' +
+      '<div class="kv-item"><div class="k">Log folder (read-only)</div><div class="v mono" style="font-size:10.5px">' + esc(paths.log_dir) + '</div></div>' +
+      '<div class="kv-item"><div class="k">Database path (read-only)</div><div class="v mono" style="font-size:10.5px">' + esc(paths.db_path) + '</div></div>' +
+      '</div><div class="hint">Data paths stay in config.py so the app does not move the database by accident.</div>' +
+      '</div></section>' +
+      '<section class="card"><div class="card-head"><span class="card-title">Health</span><span class="card-meta">live status</span></div><div class="card-body">' +
+      healthRow("Database", h.database.ok, h.database.ok ? "Connected" : (h.database.error || "Error")) +
+      healthRow("Feeds", h.feeds.healthy > 0 && h.feeds.total_iocs > 0, h.feeds.healthy + " of " + h.feeds.total + " healthy · " + fmtNumber(h.feeds.total_iocs) + " indicators") +
+      healthRow("Live monitor", h.monitor.running, h.monitor.running ? "Running · last check " + (h.monitor.last_check ? timeAgo(h.monitor.last_check) : "now") : "Stopped · last check " + (h.monitor.last_check ? timeAgo(h.monitor.last_check) : "never")) +
+      healthRow("Firewall log", h.firewall_log.exists && h.firewall_log.readable, h.firewall_log.readable ? "Found and readable" : (h.firewall_log.exists ? "Cannot read" : "Not found")) +
+      healthRow("Administrator", h.admin, h.admin ? "Running with admin rights" : "Not running as administrator") +
+      '</div></section>' +
+      '<section class="card"><div class="card-head"><span class="card-title">Save</span><span class="card-meta">SQLite overrides</span></div><div class="card-body">' +
+      '<div class="form-error" id="settings-error" hidden></div>' +
+      '<button class="btn btn-primary" id="settings-save" type="submit">' + icon("check", 14) + ' Save settings</button>' +
+      '</div></section>' +
+      '<section class="card"><div class="card-head"><span class="card-title">Allowlist</span><span class="card-meta">' + allowlist.length + ' indicators</span></div><div class="card-body">' + allowRows + '</div></section>' +
+      '</div></div></form>';
+
+    const form = $("#settings-form", view);
+    const err = $("#settings-error", view);
+    form.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      err.hidden = true;
+      const body = {
+        admin_pc: $("#set-admin-pc", view).value.trim(),
+        web_port: Number($("#set-web-port", view).value),
+        connection_monitor_enabled: $("#set-mon-enabled", view).checked,
+        connection_monitor_seconds: Number($("#set-mon-seconds", view).value),
+        email_enabled: $("#set-email-enabled", view).checked,
+        email_from: $("#set-email-from", view).value.trim(),
+        email_to: $("#set-email-to", view).value.trim(),
+        email_smtp_server: $("#set-email-smtp", view).value.trim(),
+        email_smtp_port: Number($("#set-email-port", view).value),
+        firewall_log: $("#set-fw-path", view).value.trim(),
+        firewall_log_days: Number($("#set-fw-days", view).value),
+      };
+      const oldPort = s.web_port;
+      const btn = $("#settings-save", view);
+      setButtonLoading(btn, true);
+      try {
+        await api("/api/settings", { method: "POST", body: body });
+        toast(body.web_port !== oldPort ? "Settings saved. Restart PhantomEye to apply the new port." : "Settings saved");
+        await renderSettings();
+      } catch (ex) {
+        setButtonLoading(btn, false);
+        err.textContent = ex.message;
+        err.hidden = false;
+      }
+    });
+
+    $$("[data-allow-remove]", view).forEach(function (b) {
+      b.addEventListener("click", async function () {
+        const value = b.getAttribute("data-allow-remove");
+        const type = b.getAttribute("data-allow-type");
+        const ok = await confirmDialog({
+          title: "Remove " + value + " from allowlist?",
+          message: "Future alerts for this indicator will be enabled again.",
+          confirmLabel: "Remove",
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api("/api/allowlist?value=" + encodeURIComponent(value) + "&type=" + encodeURIComponent(type), { method: "DELETE" });
+          toast("Removed from allowlist: " + value);
+          await refreshChrome();
+          await renderSettings();
+        } catch (ex) {
+          toast(ex.message, "error");
+        }
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  //   About
+  // -------------------------------------------------------------------------
+
+  async function renderAbout() {
+    const view = $("#view");
+    view.innerHTML = loadingRow("Loading about…");
+    let data;
+    try {
+      data = await api("/api/version");
+    } catch (e) {
+      view.innerHTML = '<section class="card">' + emptyState("alert", "Could not load about", e.message) + "</section>";
+      return;
+    }
+    const logo =
+      '<svg width="52" height="52" viewBox="0 0 32 32" fill="none" aria-hidden="true">' +
+      '<rect width="32" height="32" rx="7" fill="#121212"/>' +
+      '<path fill="#3ecf8e" d="M5 26V13L16 4l11 9v13l-5.5-5.2V13.6L16 9.2l-5.5 4.4v7.2z"/>' +
+      '<path fill="#3ecf8e" d="M13 26l3-4 3 4-3 2z"/></svg>';
+    view.innerHTML =
+      '<div class="page-head"><div><h1>About</h1>' +
+      '<div class="sub">PhantomEye v' + esc(data.version) + ' · local threat watch</div></div></div>' +
+      '<div class="grid"><div class="col">' +
+      '<section class="card"><div class="card-body" style="display:flex;gap:16px;align-items:flex-start">' +
+      logo +
+      '<div><div style="font-size:17px;font-weight:600;letter-spacing:-.02em">PhantomEye</div>' +
+      '<div class="muted" style="font-size:12.5px;margin-top:4px">Known-bad threat intelligence for one Windows machine. Free, local, zero runtime dependencies.</div>' +
+      '<div class="lookup-hint" style="margin-top:10px"><span><b>Version</b> ' + esc(data.version) + '</span><span><b>Author</b> ' + esc(data.author) + '</span><span><b>License</b> ' + esc(data.license) + '</span></div>' +
+      '</div></div>' +
+      '<div class="card-body" style="padding-top:0;display:flex;gap:8px;flex-wrap:wrap">' +
+      '<a class="btn btn-ghost btn-sm" href="' + esc(data.project) + '" target="_blank" rel="noopener noreferrer">' + icon("link", 13) + ' Project on GitHub</a>' +
+      '<a class="btn btn-ghost btn-sm" href="' + esc(data.project) + '/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy policy</a>' +
+      '<a class="btn btn-ghost btn-sm" href="' + esc(data.project) + '/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security policy</a>' +
+      '</div></section>' +
+      '<section class="card"><div class="card-head"><span class="card-title">Privacy</span><span class="card-meta">local only</span></div>' +
+      '<div class="card-body"><ul class="about-list">' +
+      '<li>No account, no telemetry, and no cloud service.</li>' +
+      '<li>The dashboard listens on 127.0.0.1 only.</li>' +
+      '<li>Threat feeds download over HTTPS; IP geolocation uses ipwho.is for looked-up IPs only.</li>' +
+      '<li>Email alerts are optional and go through your own SMTP server.</li>' +
+      '<li>Alerts, logs, feeds, and settings stay in <span class="mono">' + esc(data.paths.log_dir) + '</span>.</li>' +
+      '</ul></div></section>' +
+      '</div><div class="col">' +
+      '<section class="card"><div class="card-head"><span class="card-title">Runtime</span><span class="card-meta">this machine</span></div>' +
+      '<div class="kv-grid" style="padding:16px;grid-template-columns:1fr 1fr">' +
+      '<div class="kv-item"><div class="k">Version</div><div class="v mono">' + esc(data.version) + '</div></div>' +
+      '<div class="kv-item"><div class="k">Python</div><div class="v mono">' + esc(data.python) + '</div></div>' +
+      '</div></section>' +
+      '<section class="card"><div class="card-head"><span class="card-title">Data folder</span><span class="card-meta">read-only</span></div>' +
+      '<div class="card-body"><div class="kv-item"><div class="k">Data directory</div><div class="v mono" style="font-size:11px;word-break:break-all">' + esc(data.paths.log_dir) + '</div></div>' +
+      '<div class="kv-item" style="margin-top:12px"><div class="k">Database</div><div class="v mono" style="font-size:11px;word-break:break-all">' + esc(data.paths.db_path) + '</div></div></div></section>' +
+      '</div></div>';
+  }
+
+  // -------------------------------------------------------------------------
   //   Router + global events
   // -------------------------------------------------------------------------
 
@@ -1572,6 +1788,8 @@
       else if (view === "alerts") await renderAlerts();
       else if (view === "feeds") await renderFeeds();
       else if (view === "connections") { renderConnections(); refreshChrome(); if (state.monitoring) { scanConnections(false); state.monitorTimer = window.setInterval(function () { scanConnections(false); }, 10000); } }
+      else if (view === "settings") await renderSettings();
+      else if (view === "about") await renderAbout();
     } catch (e) {
       $("#view").innerHTML = '<section class="card">' + emptyState("alert", "Something went wrong", e.message) + "</section>";
     }

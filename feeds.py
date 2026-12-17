@@ -23,6 +23,7 @@
 # =============================================================================
 
 import os
+import re
 import sqlite3
 import urllib.error
 import urllib.request
@@ -38,6 +39,8 @@ from utils import (
     is_valid_ip,
     is_whitelisted,
 )
+
+_FEED_NAME_RE = re.compile(r"^[A-Za-z0-9_]+$")
 
 # ---------------------------------------------------------------------------
 #   In-memory IOC sets — loaded once at startup, refreshed after feed update
@@ -123,6 +126,9 @@ def download_feed(feed_name: str, feed_config: dict) -> str | None:
     Download a single threat feed and return raw content as a string.
     Falls back to the cached file on download failure or oversized response.
     """
+    if not _FEED_NAME_RE.match(str(feed_name)):
+        log.warning("Rejected feed with unsafe name: %r", feed_name)
+        return None
     url = feed_config["url"]
     filepath = os.path.join(FEEDS_DIR, f"{feed_name}.txt")
     try:

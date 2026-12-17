@@ -44,8 +44,13 @@ def save_custom_feeds(feeds: dict[str, dict]) -> None:
 
 
 def _valid_url(url: str) -> bool:
+    url = url.strip()
+    if not url or len(url) > 2048 or any(ord(c) < 32 or c.isspace() for c in url):
+        return False
     try:
-        parsed = urlparse(url.strip())
+        parsed = urlparse(url)
+        if parsed.username is not None or parsed.password is not None:
+            return False
         return parsed.scheme in ("http", "https") and bool(parsed.netloc)
     except ValueError:
         return False

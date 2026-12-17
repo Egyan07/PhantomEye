@@ -7,6 +7,7 @@
 # =============================================================================
 
 import os
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
@@ -171,3 +172,65 @@ class TestEmailHeaderInjection:
         with patch("lookup.get_ioc_cache", return_value=EMPTY_CACHE):
             report = analyse_email_headers(headers)
         assert isinstance(report, str)
+
+
+# ===========================================================================
+#   Hardening (4 tests)
+# ===========================================================================
+
+
+class TestHardening:
+    def test_unsafe_feed_name_rejected(self, tmp_path, monkeypatch):
+        import feeds
+
+        monkeypatch.setattr(feeds, "FEEDS_DIR", str(tmp_path))
+        feed = {"url": "https://example.com/list.txt", "type": "ip", "format": "plain_ip"}
+        assert feeds.download_feed("../escape", feed) is None
+        assert not (tmp_path.parent / "escape.txt").exists()
+
+    def test_desktop_alert_rejects_bad_machine_name(self):
+        from alerts import _notify_desktop
+
+        with patch("settings.get_str", return_value="bad name"), patch("alerts.subprocess.run") as run:
+            _notify_desktop("HIGH", "Test alert", "1.2.3.4")
+            run.assert_not_called()
+
+        with patch("settings.get_str", return_value="ADMIN-PC"), patch("alerts.subprocess.run") as run:
+            _notify_desktop("HIGH", "Test alert", "1.2.3.4")
+            run.assert_called_once()
+            argv = run.call_args[0][0]
+            assert argv[0] == "msg"
+            assert argv[1] == "ADMIN-PC"
+
+    def test_custom_feed_url_validation(self):
+        from custom_feeds import _valid_url
+
+        assert _valid_url("https://example.com/feed.txt")
+        assert not _valid_url("https://user:pass@example.com/feed.txt")
+        assert not _valid_url("https://example.com/a b")
+        assert not _valid_url("ftp://example.com/feed.txt")
+        assert not _valid_url("https://example.com/" + "a" * 3000)
+
+    def test_rust_scanner_timeout_returns_none(self):
+        import scanner
+
+        class FakeProc:
+            def __init__(self):
+                self.killed = False
+
+            def communicate(self, *args, **kwargs):
+                if not self.killed:
+                    raise subprocess.TimeoutExpired("phantom_logscan", 60)
+                return "", ""
+
+            def kill(self):
+                self.killed = True
+
+        proc = FakeProc()
+        with (
+            patch.object(scanner, "_rust_scanner_path", return_value="phantom_logscan.exe"),
+            patch("lookup.get_ioc_cache", return_value=SAMPLE_CACHE),
+            patch("scanner.subprocess.Popen", return_value=proc),
+        ):
+            assert scanner._scan_firewall_with_rust("pfirewall.log", "2026-01-01 00:00:00") is None
+        assert proc.killed

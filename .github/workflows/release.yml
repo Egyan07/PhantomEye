@@ -7,14 +7,50 @@ on:
 
 jobs:
   release:
-    name: Create Release
-    runs-on: ubuntu-latest
+    name: Build and Release
+    runs-on: windows-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check tag matches config VERSION
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          $config = Get-Content config.py -Raw
+          if ($config -notmatch ('VERSION = "' + [regex]::Escape($version) + '"')) {
+            throw "Tag version $version does not match VERSION in config.py"
+          }
+
+      - name: Build Rust helper
+        run: cargo build --release --manifest-path native/logscan/Cargo.toml
+
+      - name: Copy Rust helper
+        run: Copy-Item native/logscan/target/release/phantom_logscan.exe phantom_logscan.exe
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$version" "installer\PhantomEye.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Write SHA256 checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem installer\Output\PhantomEye-Setup-*.exe | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLower()
+            "$hash  $($_.Name)" | Set-Content -Encoding ascii -LiteralPath "$($_.FullName).sha256"
+          }
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          files: |
+            installer/Output/PhantomEye-Setup-*.exe
+            installer/Output/PhantomEye-Setup-*.exe.sha256

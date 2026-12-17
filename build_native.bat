@@ -13,5 +13,5 @@ if %errorlevel% neq 0 (
 )
 copy /Y "%~dp0native\logscan\target\release\phantom_logscan.exe" "%~dp0phantom_logscan.exe" >nul
 echo Built phantom_logscan.exe (unsigned).
-echo Run Install_PhantomEye.bat to include it in the install.
+echo Run build_installer.bat to include it in the installer.
 pause

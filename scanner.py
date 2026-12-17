@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import lookup
+import settings
 from alerts import record_alert
 from config import DB_PATH, FIREWALL_LOG, FIREWALL_LOG_DAYS
 from logger import log
@@ -96,7 +97,13 @@ def _scan_firewall_with_rust(log_path: str, cutoff: str) -> list[dict] | None:
             stderr=subprocess.PIPE,
             text=True,
         )
-        out, err = proc.communicate("\n".join(ioc_ips), timeout=60)
+        try:
+            out, err = proc.communicate("\n".join(ioc_ips), timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            log.warning("Rust firewall scanner timed out; using Python fallback")
+            return None
         if proc.returncode != 0:
             log.warning("Rust firewall scanner failed: %s", (err or "").strip()[:200])
             return None
@@ -175,10 +182,12 @@ def scan_firewall_logs(callback=None) -> list[dict]:
     - ALLOW/DROP + malicious src_ip → inbound scan/attack from known bad actor (HIGH)
     """
     log.info("Scanning Windows Firewall logs...")
+    firewall_log = settings.get_str("firewall_log", FIREWALL_LOG)
+    firewall_log_days = max(1, settings.get_int("firewall_log_days", FIREWALL_LOG_DAYS))
 
-    if not os.path.exists(FIREWALL_LOG):
+    if not os.path.exists(firewall_log):
         msg = (
-            f"Firewall log not found: {FIREWALL_LOG}\n"
+            f"Firewall log not found: {firewall_log}\n"
             "Enable logging: Windows Defender Firewall → Advanced Settings "
             "→ Properties → each Profile → Logging"
         )
@@ -188,13 +197,13 @@ def scan_firewall_logs(callback=None) -> list[dict]:
         return []
 
     hits = []
-    cutoff = datetime.now() - timedelta(days=FIREWALL_LOG_DAYS)
+    cutoff = datetime.now() - timedelta(days=firewall_log_days)
     cutoff_str = cutoff.strftime("%Y-%m-%d %H:%M:%S")
     checked = set()
 
     conn = sqlite3.connect(DB_PATH)
     try:
-        rust_hits = _scan_firewall_with_rust(FIREWALL_LOG, cutoff_str)
+        rust_hits = _scan_firewall_with_rust(firewall_log, cutoff_str)
         if rust_hits is not None:
             for item in rust_hits:
                 ioc = str(item["ioc"]).strip().lower()
@@ -207,7 +216,7 @@ def scan_firewall_logs(callback=None) -> list[dict]:
                 checked.add(key)
                 hits.append(_record_firewall_hit(direction, ioc, action, timestamp, conn, callback))
         else:
-            with open(FIREWALL_LOG, encoding="utf-8", errors="ignore") as f:
+            with open(firewall_log, encoding="utf-8", errors="ignore") as f:
                 for line in f:
                     line = line.strip()
                     if line.startswith("#") or not line:

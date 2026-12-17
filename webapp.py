@@ -10,26 +10,30 @@ import csv
 import http.client
 import io
 import json
+import os
+import platform
+import re
 import secrets
 import sqlite3
 import threading
+import time
 import webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+import config
+import settings
 from config import (
     ALERT_HISTORY_LIMIT,
-    CONNECTION_MONITOR_ENABLED,
-    CONNECTION_MONITOR_SECONDS,
     DB_PATH,
     THREAT_FEEDS,
     VERSION,
     WEB_PORT,
 )
 from custom_feeds import add_custom_feed, load_custom_feeds, remove_custom_feed
-from database import add_allowlist, init_database, remove_allowlist
+from database import add_allowlist, init_database, list_allowlist, remove_allowlist
 from feeds import (
     check_stale_feeds,
     feeds_loaded,
@@ -40,18 +44,69 @@ from feeds import (
 from logger import log
 from lookup import lookup_ioc
 from monitor import (
-    get_monitor_state,
+    external_monitor_active,
+    get_monitor_status,
+    monitor_enabled,
+    monitor_interval,
     scan_now,
     start_background_monitor,
     stop_background_monitor,
 )
 from reports import _build_html
 from scanner import analyse_email_headers, scan_dns_cache, scan_firewall_logs
-from utils import is_valid_domain, is_valid_ip
+from utils import is_admin, is_valid_domain, is_valid_ip
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 TOKEN = secrets.token_urlsafe(24)
 MAX_BODY_BYTES = 2 * 1024 * 1024
+RATE_LIMIT_MAX = 60
+RATE_LIMIT_WINDOW_SECONDS = 10.0
+_LOCAL_HOSTNAMES = frozenset({"127.0.0.1", "localhost", "::1"})
+_rate_limit_lock = threading.Lock()
+_rate_limit_events: dict[str, list[float]] = {}
+
+
+class _BodyTooLarge(ValueError):
+    """Raised when a request body exceeds MAX_BODY_BYTES."""
+
+
+def _reset_rate_limits() -> None:
+    """Clear rate-limit counters. Used by tests and on server restart."""
+    with _rate_limit_lock:
+        _rate_limit_events.clear()
+
+
+def _rate_limit_allows(client_ip: str) -> tuple[bool, int]:
+    """Return (allowed, retry_after_seconds) for one client IP."""
+    now = time.monotonic()
+    cutoff = now - RATE_LIMIT_WINDOW_SECONDS
+    with _rate_limit_lock:
+        events = [t for t in _rate_limit_events.get(client_ip, []) if t > cutoff]
+        if len(events) >= RATE_LIMIT_MAX:
+            _rate_limit_events[client_ip] = events
+            retry = max(1, int(RATE_LIMIT_WINDOW_SECONDS - (now - events[0])) + 1)
+            return False, retry
+        events.append(now)
+        _rate_limit_events[client_ip] = events
+        return True, 0
+
+
+def _is_allowed_host(host_header: str | None) -> bool:
+    """Accept only loopback Host headers to block DNS-rebinding requests."""
+    if not host_header:
+        return False
+    try:
+        parsed = urlparse("//" + host_header)
+        host = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        return False
+    if not host or host.lower() not in _LOCAL_HOSTNAMES:
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    return parsed.path == "" and not parsed.query and not parsed.fragment
+
 
 _job_lock = threading.Lock()
 _job: dict = {
@@ -66,6 +121,9 @@ _job: dict = {
 }
 
 VALID_ALERT_STATUSES = ("new", "resolved", "ignored")
+_MACHINE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_SMTP_HOST_RE = re.compile(r"^[A-Za-z0-9._:-]+$")
 
 
 # ---------------------------------------------------------------------------
@@ -277,6 +335,206 @@ def _feeds_payload() -> dict:
     }
 
 
+def _firewall_status(path: str) -> dict:
+    exists = bool(path) and os.path.exists(path)
+    readable = False
+    if exists:
+        try:
+            with open(path, "rb") as f:
+                f.read(1)
+            readable = True
+        except OSError:
+            readable = False
+    return {"path": path, "exists": exists, "readable": readable}
+
+
+def _setup_checklist(eff: dict, health: dict) -> dict:
+    machine_set = bool(eff["admin_pc"].strip()) and eff["admin_pc"].strip().upper() != "ADMINPC"
+    fw = health["firewall_log"]
+    feeds = health["feeds"]
+    monitor = health["monitor"]
+    items = [
+        {
+            "key": "machine_name",
+            "label": "Machine name",
+            "ok": machine_set,
+            "optional": False,
+            "detail": "Set in Settings" if not machine_set else eff["admin_pc"],
+        },
+        {
+            "key": "firewall_log",
+            "label": "Firewall log",
+            "ok": bool(fw["exists"] and fw["readable"]),
+            "optional": False,
+            "detail": "Found and readable"
+            if fw["readable"]
+            else ("Exists but cannot be read" if fw["exists"] else "Not found at configured path"),
+        },
+        {
+            "key": "feeds",
+            "label": "Threat feeds",
+            "ok": feeds["total_iocs"] > 0 and feeds["healthy"] > 0,
+            "optional": False,
+            "detail": f"{feeds['healthy']} of {feeds['total']} healthy · {feeds['total_iocs']:,} indicators",
+        },
+        {
+            "key": "monitor",
+            "label": "Live monitor",
+            "ok": bool(monitor["running"]),
+            "optional": False,
+            "detail": "Running" if monitor["running"] else "Not running · start the logon task or open the dashboard",
+        },
+        {
+            "key": "admin",
+            "label": "Administrator rights",
+            "ok": bool(health["admin"]),
+            "optional": True,
+            "detail": "Available" if health["admin"] else "Run as administrator to read firewall logs",
+        },
+        {
+            "key": "email",
+            "label": "Email alerts",
+            "ok": bool(eff["email_enabled"] and health["email_password_set"]),
+            "optional": True,
+            "detail": "Configured" if eff["email_enabled"] else "Optional · configure in Settings",
+        },
+    ]
+    return {"items": items, "complete": all(i["ok"] for i in items if not i["optional"])}
+
+
+def _settings_payload() -> dict:
+    eff = settings.effective()
+    feeds = _feeds_payload()
+    monitor = get_monitor_status() or {}
+    fw = _firewall_status(eff["firewall_log"])
+    db_ok = True
+    db_error = None
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+    except Exception as e:
+        db_ok = False
+        db_error = str(e)
+    health = {
+        "database": {"ok": db_ok, "path": config.DB_PATH, "error": db_error},
+        "feeds": {
+            "healthy": feeds["healthy"],
+            "total": feeds["total"],
+            "total_iocs": feeds["total_iocs"],
+            "last_feed_time": feeds["last_feed_time"],
+        },
+        "monitor": {
+            "running": bool(monitor.get("running")),
+            "last_check": monitor.get("scanned_at"),
+            "connections": monitor.get("count", 0),
+            "threats": monitor.get("threats", 0),
+        },
+        "firewall_log": fw,
+        "admin": is_admin(),
+        "email_password_set": bool(os.environ.get("PHANTOMEYE_EMAIL_PASSWORD")),
+    }
+    return {
+        "settings": eff,
+        "paths": {"log_dir": config.LOG_DIR, "db_path": config.DB_PATH},
+        "allowlist": list_allowlist(),
+        "health": health,
+        "checklist": _setup_checklist(eff, health),
+    }
+
+
+def _validate_settings_body(body: dict) -> tuple[dict, str | None]:
+    updates: dict = {}
+
+    if "admin_pc" in body:
+        value = body["admin_pc"]
+        if not isinstance(value, str) or not _MACHINE_RE.match(value.strip()):
+            return {}, "Machine name must be 1-64 letters, numbers, dots, dashes, or underscores."
+        updates["admin_pc"] = value.strip()
+
+    if "web_port" in body:
+        value = body["web_port"]
+        if isinstance(value, bool) or not isinstance(value, int) or not 1024 <= value <= 65535:
+            return {}, "Web port must be a number from 1024 to 65535."
+        updates["web_port"] = value
+
+    for key in ("connection_monitor_enabled", "email_enabled"):
+        if key in body:
+            value = body[key]
+            if not isinstance(value, bool):
+                return {}, f"{key} must be true or false."
+            updates[key] = value
+
+    if "connection_monitor_seconds" in body:
+        value = body["connection_monitor_seconds"]
+        if isinstance(value, bool) or not isinstance(value, int) or not 2 <= value <= 3600:
+            return {}, "Monitor interval must be a number from 2 to 3600 seconds."
+        updates["connection_monitor_seconds"] = value
+
+    for key in ("email_from", "email_to"):
+        if key in body:
+            value = body[key]
+            if not isinstance(value, str) or not value.strip():
+                return {}, f"{key.replace('_', ' ').title()} is required."
+            value = value.strip()
+            if not _EMAIL_RE.match(value):
+                return {}, f"{key.replace('_', ' ').title()} must be a valid email address."
+            updates[key] = value
+
+    if "email_smtp_server" in body:
+        value = body["email_smtp_server"]
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 253:
+            return {}, "SMTP server is required."
+        value = value.strip()
+        if not _SMTP_HOST_RE.match(value):
+            return {}, "SMTP server contains invalid characters."
+        updates["email_smtp_server"] = value
+
+    if "email_smtp_port" in body:
+        value = body["email_smtp_port"]
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
+            return {}, "SMTP port must be a number from 1 to 65535."
+        updates["email_smtp_port"] = value
+
+    if "firewall_log" in body:
+        value = body["firewall_log"]
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 260:
+            return {}, "Firewall log path is required (max 260 characters)."
+        value = value.strip()
+        if any(ord(c) < 32 for c in value):
+            return {}, "Firewall log path contains control characters."
+        updates["firewall_log"] = value
+
+    if "firewall_log_days" in body:
+        value = body["firewall_log_days"]
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 365:
+            return {}, "Firewall log days must be a number from 1 to 365."
+        updates["firewall_log_days"] = value
+
+    merged = settings.effective()
+    merged.update(updates)
+    if merged["email_enabled"]:
+        if not _EMAIL_RE.match(merged["email_from"]) or not _EMAIL_RE.match(merged["email_to"]):
+            return {}, "Enter valid From and To email addresses before enabling email."
+        if not _SMTP_HOST_RE.match(merged["email_smtp_server"]):
+            return {}, "Enter a valid SMTP server before enabling email."
+        if not os.environ.get("PHANTOMEYE_EMAIL_PASSWORD"):
+            return {}, "Set PHANTOMEYE_EMAIL_PASSWORD in Windows before enabling email alerts."
+    return updates, None
+
+
+def api_settings_update(body: dict) -> tuple[int, dict]:
+    updates, error = _validate_settings_body(body)
+    if error:
+        return 400, {"error": error}
+    if updates:
+        settings.set_values(updates)
+        _activity_add("Settings updated: " + ", ".join(sorted(updates)), "ok")
+    return 200, _settings_payload()
+
+
 def _alert_dict(row: tuple) -> dict:
     return {
         "id": row[0],
@@ -404,17 +662,22 @@ def _overview_payload() -> dict:
 
     scans = _recent_scans(5)
     last_scan = scans[0]["timestamp"] if scans else None
-    live = get_monitor_state()
-    connections = (
-        {
-            "count": live["count"],
-            "threats": live["threats"],
-            "scanned_at": live["timestamp"],
-            "running": live["running"],
-        }
-        if live.get("timestamp")
-        else _latest_connection_scan()
-    )
+    connections = get_monitor_status() or _latest_connection_scan()
+    if connections is not None:
+        connections.setdefault("running", False)
+    eff = settings.effective()
+    overview_health = {
+        "feeds": {
+            "healthy": feeds["healthy"],
+            "total": feeds["total"],
+            "total_iocs": feeds["total_iocs"],
+        },
+        "monitor": {"running": bool(connections and connections.get("running"))},
+        "firewall_log": _firewall_status(eff["firewall_log"]),
+        "admin": is_admin(),
+        "email_password_set": bool(os.environ.get("PHANTOMEYE_EMAIL_PASSWORD")),
+    }
+    checklist = _setup_checklist(eff, overview_health)
     return {
         "feeds": feeds["feeds"],
         "feeds_healthy": feeds["healthy"],
@@ -431,6 +694,7 @@ def _overview_payload() -> dict:
         "scans": scans,
         "last_scan": last_scan,
         "connections": connections,
+        "checklist": checklist,
         "job": _job_snapshot(),
         "version": VERSION,
     }
@@ -737,24 +1001,39 @@ class PhantomHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _json(self, status: int, payload) -> None:
-        self._send(status, "application/json; charset=utf-8", json.dumps(payload).encode("utf-8"))
+    def _json(self, status: int, payload, headers: dict | None = None) -> None:
+        self._send(
+            status,
+            "application/json; charset=utf-8",
+            json.dumps(payload).encode("utf-8"),
+            headers,
+        )
 
     def _read_json(self) -> dict:
+        if self.headers.get("Transfer-Encoding"):
+            raise ValueError("Chunked request bodies are not supported")
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            return {}
         try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            length = 0
-        if length <= 0:
+            length = int(raw_length)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid Content-Length header") from None
+        if length < 0:
+            raise ValueError("Invalid Content-Length header")
+        if length == 0:
             return {}
         if length > MAX_BODY_BYTES:
-            raise ValueError("Request body too large")
+            raise _BodyTooLarge("Request body too large")
         raw = self.rfile.read(length)
         try:
             data = json.loads(raw.decode("utf-8"))
@@ -766,6 +1045,23 @@ class PhantomHandler(BaseHTTPRequestHandler):
 
     def _check_token(self) -> bool:
         return secrets.compare_digest(self.headers.get("X-Phantom-Token", ""), TOKEN)
+
+    def _check_host(self) -> bool:
+        if not _is_allowed_host(self.headers.get("Host")):
+            self._json(403, {"error": "Invalid Host header."})
+            return False
+        return True
+
+    def _check_rate_limit(self) -> bool:
+        allowed, retry = _rate_limit_allows(self.client_address[0])
+        if not allowed:
+            self._json(
+                429,
+                {"error": "Too many requests. Wait a moment and try again."},
+                {"Retry-After": str(retry)},
+            )
+            return False
+        return True
 
     def _serve_static(self, path: str) -> None:
         if path in ("/", "/index.html"):
@@ -780,16 +1076,18 @@ class PhantomHandler(BaseHTTPRequestHandler):
                         "default-src 'self'; img-src 'self' data:; font-src 'self'; "
                         "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'"
                     ),
-                    "X-Frame-Options": "DENY",
                 },
             )
             return
 
         rel = unquote(path).lstrip("/")
-        target = (WEB_DIR / rel).resolve()
+        if "\x00" in rel:
+            self._send(400, "text/plain; charset=utf-8", b"Bad request")
+            return
         try:
+            target = (WEB_DIR / rel).resolve()
             target.relative_to(WEB_DIR)
-        except ValueError:
+        except (ValueError, OSError):
             self._send(403, "text/plain; charset=utf-8", b"Forbidden")
             return
         if not target.is_file():
@@ -809,6 +1107,8 @@ class PhantomHandler(BaseHTTPRequestHandler):
     # ---- verbs -----------------------------------------------------------
 
     def do_GET(self) -> None:  # noqa: N802
+        if not self._check_host():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
@@ -824,6 +1124,8 @@ class PhantomHandler(BaseHTTPRequestHandler):
                 self._json(200, _feeds_payload())
             elif path == "/api/job":
                 self._json(200, _job_snapshot())
+            elif path == "/api/settings":
+                self._json(200, _settings_payload())
             elif path == "/api/lookup":
                 status, payload = api_lookup(query)
                 self._json(status, payload)
@@ -872,7 +1174,17 @@ class PhantomHandler(BaseHTTPRequestHandler):
                     },
                 )
             elif path == "/api/version":
-                self._json(200, {"version": VERSION})
+                self._json(
+                    200,
+                    {
+                        "version": VERSION,
+                        "author": "Egyan07",
+                        "license": "MIT",
+                        "project": "https://github.com/Egyan07/PhantomEye",
+                        "python": platform.python_version(),
+                        "paths": {"log_dir": config.LOG_DIR, "db_path": config.DB_PATH},
+                    },
+                )
             else:
                 self._json(404, {"error": "Not found"})
         except Exception as e:
@@ -880,16 +1192,24 @@ class PhantomHandler(BaseHTTPRequestHandler):
             self._json(500, {"error": str(e)})
 
     def do_POST(self) -> None:  # noqa: N802
+        if not self._check_host():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
         if not path.startswith("/api/"):
             self._json(404, {"error": "Not found"})
+            return
+        if not self._check_rate_limit():
             return
         if not self._check_token():
             self._json(403, {"error": "Invalid session token. Reload the page."})
             return
         try:
             body = self._read_json()
+        except _BodyTooLarge as e:
+            self.close_connection = True
+            self._json(413, {"error": str(e)})
+            return
         except ValueError as e:
             self._json(400, {"error": str(e)})
             return
@@ -919,6 +1239,9 @@ class PhantomHandler(BaseHTTPRequestHandler):
             elif path == "/api/allowlist":
                 status, payload = api_allowlist_add(body)
                 self._json(status, payload)
+            elif path == "/api/settings":
+                status, payload = api_settings_update(body)
+                self._json(status, payload)
             else:
                 self._json(404, {"error": "Not found"})
         except Exception as e:
@@ -926,10 +1249,14 @@ class PhantomHandler(BaseHTTPRequestHandler):
             self._json(500, {"error": str(e)})
 
     def do_DELETE(self) -> None:  # noqa: N802
+        if not self._check_host():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
         if not path.startswith("/api/"):
             self._json(404, {"error": "Not found"})
+            return
+        if not self._check_rate_limit():
             return
         if not self._check_token():
             self._json(403, {"error": "Invalid session token. Reload the page."})
@@ -984,8 +1311,12 @@ def _existing_instance(host: str, port: int) -> str | None:
     return None
 
 
-def run_server(host: str = "127.0.0.1", port: int = WEB_PORT, open_browser: bool = True) -> None:
+def run_server(host: str = "127.0.0.1", port: int | None = None, open_browser: bool = True) -> None:
     """Start the local web UI server (blocking until Ctrl+C)."""
+    if port is None:
+        port = settings.get_int("web_port", WEB_PORT)
+    if not 1 <= port <= 65535:
+        port = WEB_PORT
     existing = _existing_instance(host, port)
     if existing:
         print(f"PhantomEye is already running at {existing}")
@@ -1006,8 +1337,11 @@ def run_server(host: str = "127.0.0.1", port: int = WEB_PORT, open_browser: bool
     print(f"PhantomEye v{VERSION} is running at {url}")
     print("Press Ctrl+C to stop.")
     log.info("Web UI listening at %s", url)
-    if CONNECTION_MONITOR_ENABLED and start_background_monitor(CONNECTION_MONITOR_SECONDS, _background_scan_activity):
-        print(f"Live connection monitor running every {CONNECTION_MONITOR_SECONDS}s")
+    if monitor_enabled() and start_background_monitor(None, _background_scan_activity, respect_external=True):
+        if external_monitor_active():
+            print("Live connection monitor is running as a background task")
+        else:
+            print(f"Live connection monitor running every {monitor_interval()}s")
 
     if open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()

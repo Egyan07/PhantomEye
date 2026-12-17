@@ -35,6 +35,7 @@ _shots/
 _tmp_shots/
 native/logscan/target/
 phantom_logscan.exe
+installer/Output/
 
 # VS Code
 .vscode/

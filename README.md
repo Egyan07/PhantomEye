@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Egyan07/PhantomEye/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Egyan07/PhantomEye/ci.yml?label=CI&logo=githubactions&logoColor=white" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-248%20passing-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-280%20passing-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-zero-brightgreen" alt="Dependencies">
   <a href="https://github.com/Egyan07/PhantomEye/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Egyan07/PhantomEye" alt="License"></a>
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <strong>8 threat feeds · local web dashboard · 248 tests · custom feeds · zero dependencies · IP geolocation</strong>
+  <strong>8 threat feeds · local web dashboard · 280 tests · custom feeds · zero dependencies · IP geolocation</strong>
 </p>
 
 <p align="center">
@@ -54,6 +54,10 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 |:-:|:-:|
 | ![IP Domain Lookup](screenshots/IP-Domain%20Lookup.png) | ![Alert History](screenshots/Alert%20History.png) |
 
+| Settings | About |
+|:-:|:-:|
+| ![Settings](screenshots/Settings.png) | ![About](screenshots/About.png) |
+
 ---
 
 ## Features
@@ -70,7 +74,7 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | Subdomain matching | A subdomain of a listed domain resolves to the parent entry and reports its sources |
 | Bulk lookup | Paste multiple IPs or domains (up to 500 lines) and check them together |
 | IP Geolocation | IP hits include city, country, ISP, org, and AS number via `ipwho.is` (cached in memory) |
-| Connection Monitor | Scans active public TCP peers via `netstat` and flags matches; a background monitor checks every 10 seconds while the web app runs |
+| Connection Monitor | Scans active public TCP peers via `netstat` and flags matches; a logon task checks every 10 seconds without the browser, and the dashboard shows running state plus the last check |
 | Rust firewall-log helper | Optional unsigned Rust binary handles heavy firewall-log scanning; Python keeps the UI, database, workflow, and fallback scanner |
 | Custom feeds | Add or remove your own feed URLs from the Feeds view; validated URL, type, and format |
 
@@ -91,17 +95,21 @@ It runs entirely on the Python standard library. There is no cloud account, no a
 | Feed update progress | Live progress bar and log while feeds download and are ingested |
 | IOC blocklist export | Export all malicious IPs as a firewall-ready text file |
 | Global search | Press `/` in the top bar to jump to a lookup or filter alerts |
+| Settings page | Machine name, web port, monitor interval, email, firewall log path, allowlist, and live health in the dashboard; values are stored in SQLite over `config.py` defaults |
+| First-run checklist | Overview checklist shows machine name, firewall log, feeds, live monitor, admin rights, and optional email setup |
 
 ### Developer Experience
 
 | Feature | Description |
 |---|---|
 | Local web dashboard | Python stdlib HTTP server + vanilla HTML/CSS/JS, self-hosted fonts, no npm or build step |
-| One-click launcher | The installer creates a launcher plus Desktop and Start Menu shortcuts |
+| About view | In-app version, author, license, Python version, data paths, privacy summary, and links to the project, privacy policy, and security policy |
+| Windows installer | Inno Setup installer puts app files in `C:\Program Files\PhantomEye`, keeps data in `C:\SecurityLogs\PhantomEye`, adds shortcuts and an Add/Remove Programs entry |
 | Single instance | Opening the dashboard again reuses the running server instead of starting a second one |
-| 248 unit tests | Covers utils, feeds, lookup, alerts, database, scanners, geolocation, reports, monitor, custom feeds, security, CLI, and web app |
+| 280 unit tests | Covers utils, feeds, lookup, alerts, database, scanners, geolocation, reports, monitor, custom feeds, security, CLI, web app, and reliability |
 | Zero runtime dependencies | Runs entirely on the Python standard library |
-| Health check CLI | `python main.py --check` validates config, database connectivity, and feed freshness |
+| Health check CLI | `python main.py --check` validates config, database integrity/schema, and feed freshness; `--doctor` adds Python, admin, monitor, tasks, helper, and email checks |
+| Backup and restore | `--backup` writes a timestamped copy to `LOG_DIR\backups`; `--restore <file>` validates the backup, saves a safety copy, and restores it |
 | Cross-platform CI | Tests on Ubuntu (Python 3.10–3.13) and Windows (Python 3.12), plus Ruff lint/format |
 | CodeQL SAST | Automated security scanning on every push |
 | Session-token API | Mutating web requests require a per-session `X-Phantom-Token` header; server binds to `127.0.0.1` only |
@@ -131,22 +139,29 @@ Feed updates replace each feed's source rows and prune indicators that no feed l
 
 ### Option A: installer (recommended)
 
-1. Download or clone the repository
-2. Open `config.py` and set `ADMIN_PC` to your machine name
-3. Optionally run `build_native.bat` to build the unsigned Rust firewall-log helper; the installer copies it when present, otherwise Python handles firewall scans
-4. Right-click `Install_PhantomEye.bat` → **Run as administrator**
-5. The installer copies the modules and the `web/` UI, creates a launcher plus Desktop and Start Menu shortcuts, creates the scheduled tasks, downloads feeds, and launches the dashboard in your browser
+1. Download `PhantomEye-Setup-<version>.exe` from [Releases](https://github.com/Egyan07/PhantomEye/releases)
+2. Check its SHA256 hash against the `.sha256` file in the same release (`certutil -hashfile PhantomEye-Setup-<version>.exe SHA256`)
+3. Make sure Python 3.10 or later is installed and on PATH (tick **Add python.exe to PATH** in the Python installer)
+4. Run the setup and approve the administrator prompt
+5. The installer copies the app to `C:\Program Files\PhantomEye`, creates Desktop and Start Menu shortcuts, creates the scheduled tasks, downloads feeds, and offers to launch the dashboard
 
-> The installer and Rust helper are unsigned. Windows may show an "Unknown publisher" warning. Choose **More info > Run anyway** if you trust the download.
+The installer and Rust helper are unsigned. Windows may show an "Unknown publisher" warning. Choose **More info > Run anyway** if you trust the download.
 
-The installer creates two Windows Scheduled Tasks:
+The installer checks Python 3.10 or later before it copies files. Your data stays in `C:\SecurityLogs\PhantomEye` (database, logs, feeds, reports, custom feeds). App files live in `C:\Program Files\PhantomEye`.
+
+Uninstall from Windows Settings > Apps. The uninstaller removes the scheduled tasks and shortcuts, then asks whether to keep the data. Choose **Yes** to keep it (recommended for upgrades and reinstalls); choose **No** to delete `C:\SecurityLogs\PhantomEye`.
+
+To build the installer from source: install Inno Setup 6.3 or later, optionally run `build_native.bat` to build the unsigned Rust helper, then run `build_installer.bat`. The setup and `.sha256` file are written to `installer\Output`.
+
+The installer creates three Windows Scheduled Tasks:
 
 - **Feed update**: every 6 hours
 - **Morning scan**: daily at 6:00 AM
+- **Live monitor**: at logon, every 10 seconds while you are signed in
 
-Both run as your user account, not SYSTEM.
+All three run as your user account, not SYSTEM. The live monitor writes a heartbeat to the database, so the web dashboard reads the same monitor state. If the logon task is not installed, `--gui` falls back to a monitor inside the web server.
 
-Open PhantomEye at any time with the **PhantomEye** shortcut on your Desktop or Start Menu. You can also double-click `Start_PhantomEye.bat` in the install folder. The dashboard opens in your browser. Close the launcher window to stop PhantomEye.
+Open PhantomEye at any time with the **PhantomEye** shortcut on your Desktop or Start Menu. You can also double-click `Start_PhantomEye.bat` in the install folder (`C:\Program Files\PhantomEye`). The dashboard opens in your browser. Close the launcher window to stop PhantomEye.
 
 ### Option B: manual
 
@@ -181,16 +196,17 @@ pytest tests/ -v
 | Lookup | `test_lookup.py` | Lookup engine, invalid input, multi-source and subdomain matches |
 | Alerts | `test_alerts.py` | Dispatch, deduplication, email formatting |
 | Database | `test_database.py` | Schema creation, read/write, `ioc_sources` migration |
+| Reliability | `test_reliability.py` | Schema versioning, corrupt DB recovery, backup/restore, `--check`/`--doctor`, Windows flows, large-input performance |
 | Scanner | `test_scanner.py` | Firewall, DNS, and email scanners (including folded headers) |
 | Geolocation | `test_geolocation.py` | `ipwho.is` payloads, caching, error handling |
 | Reports | `test_reports.py` | HTML report generation, severity classes |
 | Monitor | `test_monitor.py` | Netstat parsing (IPv4/IPv6), connection checks, alert recording |
 | Custom Feeds | `test_custom_feeds.py` | Custom feed CRUD, validation, persistence |
-| Security | `test_security.py` | Path traversal, injection, oversized input validation |
+| Security | `test_security.py` | Path traversal, injection, oversized input, feed name, machine name, URL validation, Rust timeout |
 | CLI | `test_main.py` | Argument parsing, version flag, check mode, banner output |
-| Web app | `test_webapp.py` | API payloads, lookup/bulk labels, custom feeds, job runner, token protection, static assets, exports |
+| Web app | `test_webapp.py` | API payloads, lookup/bulk labels, custom feeds, job runner, token protection, Host-header checks, body limit, rate limit, static assets, exports |
 
-CI runs the suite on Ubuntu (Python 3.10, 3.11, 3.12, 3.13) and Windows (Python 3.12).
+CI runs the suite on Ubuntu (Python 3.10, 3.11, 3.12, 3.13) and Windows (Python 3.12). It also runs Ruff and `pip-audit` against `requirements.txt`.
 
 ---
 
@@ -253,8 +269,12 @@ Key files:
 | `python main.py --web` | Alias for `--gui` |
 | `python main.py --update-feeds` | Download and ingest all threat feeds |
 | `python main.py --scan` | Run a headless firewall + DNS scan (for Task Scheduler) |
+| `python main.py --monitor` | Run the live connection monitor without the browser (for the logon task) |
 | `python main.py --lookup <ioc>` | Look up a single IP, domain, or URL |
-| `python main.py --check` | Validate config, database, and feed health |
+| `python main.py --check` | Validate config, database integrity/schema, and feed health |
+| `python main.py --doctor` | Detailed diagnostics: Python, admin rights, data folder, database records, firewall log, feeds, monitor, tasks, helper, email |
+| `python main.py --backup` | Back up the database to `LOG_DIR\backups` |
+| `python main.py --restore <file>` | Restore the database from a backup file (keeps a safety copy first) |
 | `python main.py --version` | Print the current version |
 
 </details>
@@ -263,7 +283,7 @@ Key files:
 
 ## Configuration
 
-Edit `config.py` to customise PhantomEye for your environment.
+`config.py` holds the defaults. Use **Settings** in the dashboard for normal changes; saved values go to the SQLite `settings` table and override the defaults. Log folder and database path stay in `config.py` so the app does not move data by accident. The web port applies after a restart.
 
 | Setting | Default | Description |
 |---|---|---|
@@ -301,18 +321,21 @@ Store your SMTP password as a Windows environment variable. Never hardcode it:
 
 | Area | Measure |
 |---|---|
-| Network | Feed downloads use HTTPS; no data leaves the machine except optional email alerts and `ipwho.is` geolocation lookups for malicious IPs |
-| Web UI | Binds to `127.0.0.1` only; POST/DELETE require the per-session `X-Phantom-Token` header; CSP blocks inline scripts; static file paths cannot escape `web/`; responses use `no-store` |
+| Network | Built-in feed downloads use HTTPS; custom feeds must use `http(s)` with no embedded credentials. No data leaves the machine except optional email alerts and `ipwho.is` geolocation lookups for looked-up IPs |
+| Web UI | Binds to `127.0.0.1` only; only loopback `Host` headers (`127.0.0.1`, `localhost`, `::1`) are accepted; POST/DELETE require the per-session `X-Phantom-Token` header; CSP blocks inline scripts; `X-Frame-Options: DENY`; static file paths cannot escape `web/`; responses use `no-store` |
+| Request limits | Bodies over 2 MB return HTTP 413 and close the connection; invalid `Content-Length` and chunked bodies return HTTP 400; mutations are limited to 60 requests per 10 seconds per client IP (HTTP 429 with `Retry-After`) |
 | Email | SMTP uses TLS with `ssl.create_default_context()`, so the server certificate is verified |
 | Credentials | Email password read from the environment at runtime, never stored in config or database |
 | Database | Local SQLite only, no remote connections, no user data uploaded |
 | Input validation | IPs validated with the `ipaddress` stdlib, domains sanitised before lookup, URLs stripped automatically, feed URLs must be `http(s)` |
-| Feed safety | Downloads capped at 50 MB, cached copy used on failure, custom feed keys sanitised |
+| Feed safety | Downloads capped at 50 MB, cached copy used on failure, custom feed keys and feed file names sanitised, custom feed URLs reject credentials and whitespace |
 | Alert integrity | 24-hour deduplication prevents alert flooding; history capped at a configurable limit |
+| Subprocesses | Argument lists only (no `shell=True`); desktop alert machine name validated before `msg.exe`; Rust helper killed after its 60-second timeout |
 | Resource safety | Database connections wrapped in `try/finally`; SMTP calls use a 30-second timeout; background jobs run on daemon threads |
+| Dependencies | Standard library only at runtime; `pip-audit` in CI; Dependabot updates pip and GitHub Actions weekly |
 | SAST scanning | CodeQL analysis on every push/PR and weekly schedule |
 
-For vulnerability reporting, see [SECURITY.md](SECURITY.md).
+For privacy details, see [PRIVACY.md](PRIVACY.md). For the full threat model, see [THREAT_MODEL.md](THREAT_MODEL.md). For vulnerability reporting, see [SECURITY.md](SECURITY.md). Release highlights are in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ---
 
@@ -354,8 +377,10 @@ For the firewall scanner to detect threats, Windows must be configured to log co
 | Firewall scan finds nothing | Enable firewall logging, see [Enabling Windows Firewall Logging](#enabling-windows-firewall-logging) |
 | Email alerts not sending | Verify `EMAIL_ENABLED = True` and that `PHANTOMEYE_EMAIL_PASSWORD` is set; check `EMAIL_FROM` / `EMAIL_TO` |
 | Desktop alerts do not appear | Set `ADMIN_PC` to your exact Windows machine name |
-| Permission errors on install | Right-click `Install_PhantomEye.bat` → **Run as administrator** |
+| Permission errors on install | Run the setup and approve the administrator prompt |
+| Setup says Python 3.10 or later is required | Install Python from https://www.python.org/downloads/ and tick **Add python.exe to PATH**, then run the setup again |
 | A request says "Invalid session token" | Reload the page; tokens are per server session and reset when the server restarts |
+| Database is corrupt | On startup the app moves it to `phantom_eye.db.corrupt-<timestamp>` and creates a new database. Restore a backup with `python main.py --restore <file>` |
 
 ---
 

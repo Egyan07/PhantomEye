@@ -45,6 +45,12 @@ jobs:
       - name: Build Rust helper
         run: cargo build --release --manifest-path native/logscan/Cargo.toml
 
+      - name: Build installer
+        run: |
+          choco install innosetup -y --no-progress
+          Copy-Item native/logscan/target/release/phantom_logscan.exe phantom_logscan.exe
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "installer\PhantomEye.iss"
+
       - name: Install test dependencies
         run: pip install pytest
 
@@ -79,3 +85,7 @@ jobs:
         run: ruff check .
       - name: Ruff format check
         run: ruff format --check .
+      - name: Audit dependencies
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt

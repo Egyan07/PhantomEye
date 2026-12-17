@@ -1,31 +1,38 @@
 # =============================================================================
-#   database.py — PhantomEye v1.2.1
+#   database.py — PhantomEye v2.2
 #
-#   Database initialisation.
-#
-#   FIX v1.2.1:
-#   - init_database: connection now closed in a finally block — was leaked
-#     on any exception between sqlite3.connect() and conn.close().
+#   Database initialisation, schema versioning, corrupt-file recovery, and
+#   backup/restore helpers.
 # =============================================================================
 
+import contextlib
 import os
 import sqlite3
 from datetime import datetime
 
 import config
-from config import DB_PATH
 from logger import log
 
+# Kept as a module attribute for compatibility; functions read config.DB_PATH.
+DB_PATH = config.DB_PATH
 
-def init_database() -> None:
-    """Create all tables if they do not already exist."""
-    # FIX: wrap in try/finally so the connection is always closed even if
-    # a CREATE TABLE statement raises (e.g. DB path not writable).
-    # Previously any exception between sqlite3.connect() and conn.close()
-    # would leave the file handle open until the GC collected it.
-    conn = sqlite3.connect(DB_PATH)
+SCHEMA_VERSION = 1
+_CORRUPT_MARKERS = (
+    "file is not a database",
+    "database disk image is malformed",
+    "malformed",
+    "file is encrypted",
+)
+
+
+def _init_schema(db_path: str) -> None:
+    """Create tables, run migrations, and set the schema version."""
+    conn = sqlite3.connect(db_path)
+    cur = conn.cursor()
     try:
-        cur = conn.cursor()
+        version = cur.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise RuntimeError(f"Database schema version {version} is newer than supported version {SCHEMA_VERSION}")
 
         # IOC storage — all malicious IPs and domains
         cur.execute("""
@@ -110,6 +117,30 @@ def init_database() -> None:
         """
         )
 
+        # Live monitor heartbeat — one row shared by headless and web monitors
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS monitor_status (
+                id               INTEGER PRIMARY KEY CHECK (id = 1),
+                timestamp        TEXT,
+                connections      INTEGER,
+                threats          INTEGER,
+                pid              INTEGER,
+                interval_seconds INTEGER
+            )
+        """
+        )
+
+        # Runtime settings — overrides config.py defaults without editing files
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS settings (
+                key   TEXT PRIMARY KEY,
+                value TEXT
+            )
+        """
+        )
+
         # IOC sources — one row per (type, value, feed) so multi-feed matches are kept
         cur.execute("""
             CREATE TABLE IF NOT EXISTS ioc_sources (
@@ -135,10 +166,137 @@ def init_database() -> None:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_alerts_dedupe ON alerts(ioc_value, timestamp)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status)")
 
+        cur.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
+        cur.close()
         conn.close()
-    log.info("Database ready: %s", DB_PATH)
+
+
+def _is_corrupt_error(exc: sqlite3.DatabaseError) -> bool:
+    message = str(exc).lower()
+    return any(marker in message for marker in _CORRUPT_MARKERS)
+
+
+def _unique_path(path: str) -> str:
+    """Return path, or path with a numeric suffix if it already exists."""
+    if not os.path.exists(path):
+        return path
+    counter = 1
+    while os.path.exists(f"{path}-{counter}"):
+        counter += 1
+    return f"{path}-{counter}"
+
+
+def _quarantine_corrupt_db(db_path: str) -> str:
+    """Move a corrupt database (and sidecar files) aside and return the new path."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup = _unique_path(f"{db_path}.corrupt-{stamp}")
+    os.replace(db_path, backup)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = db_path + suffix
+        if os.path.exists(sidecar):
+            with contextlib.suppress(OSError):
+                os.replace(sidecar, backup + suffix)
+    return backup
+
+
+def init_database() -> None:
+    """Create all tables if they do not already exist.
+
+    A corrupt database file is moved aside to <name>.corrupt-<timestamp> and a
+    fresh database is created, so the app can start without losing the file.
+    """
+    db_path = config.DB_PATH
+    try:
+        _init_schema(db_path)
+    except sqlite3.DatabaseError as e:
+        if not _is_corrupt_error(e) or not os.path.exists(db_path):
+            raise
+        backup = _quarantine_corrupt_db(db_path)
+        log.warning("Database was corrupt (%s). Moved to %s and created a new database.", e, backup)
+        _init_schema(db_path)
+    log.info("Database ready: %s", db_path)
+
+
+def get_schema_version(db_path: str | None = None) -> int:
+    """Return the SQLite user_version of the database."""
+    conn = sqlite3.connect(db_path or config.DB_PATH)
+    try:
+        return conn.execute("PRAGMA user_version").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def database_integrity(db_path: str | None = None) -> str:
+    """Run SQLite's integrity check and return its result (usually 'ok')."""
+    conn = sqlite3.connect(db_path or config.DB_PATH)
+    try:
+        row = conn.execute("PRAGMA integrity_check").fetchone()
+        return row[0] if row else "unknown"
+    finally:
+        conn.close()
+
+
+def backup_database(dest_path: str | None = None) -> str:
+    """Write a consistent copy of the database and return the backup path."""
+    db_path = config.DB_PATH
+    if not os.path.exists(db_path):
+        raise FileNotFoundError(f"Database not found: {db_path}")
+    if dest_path is None:
+        backup_dir = os.path.join(config.LOG_DIR, "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        dest_path = _unique_path(os.path.join(backup_dir, f"phantom_eye-{stamp}.db"))
+    src = sqlite3.connect(db_path)
+    try:
+        dst = sqlite3.connect(dest_path)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    return dest_path
+
+
+def restore_database(source_path: str) -> str:
+    """Replace the active database with a backup. Returns the safety backup path."""
+    db_path = config.DB_PATH
+    if not os.path.isfile(source_path):
+        raise FileNotFoundError(f"Backup file not found: {source_path}")
+    if os.path.abspath(source_path) == os.path.abspath(db_path):
+        raise ValueError("Restore source is the active database.")
+    src = sqlite3.connect(source_path)
+    try:
+        integrity = src.execute("PRAGMA integrity_check").fetchone()
+        if not integrity or integrity[0] != "ok":
+            raise ValueError("Backup file failed the SQLite integrity check.")
+        tables = {row[0] for row in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        missing = {"iocs", "alerts", "feed_status"} - tables
+        if missing:
+            raise ValueError("Backup file is not a PhantomEye database (missing: " + ", ".join(sorted(missing)) + ")")
+
+        safety = ""
+        if os.path.exists(db_path):
+            try:
+                current_ok = database_integrity(db_path) == "ok"
+            except sqlite3.Error:
+                current_ok = False
+            try:
+                safety = backup_database() if current_ok else _quarantine_corrupt_db(db_path)
+            except (sqlite3.Error, OSError) as e:
+                log.warning("Could not back up the current database before restore: %s", e)
+
+        dst = sqlite3.connect(db_path)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    init_database()
+    return safety
 
 
 # ---------------------------------------------------------------------------
@@ -198,3 +356,19 @@ def remove_allowlist(value: str, ioc_type: str) -> bool:
         return cur.rowcount > 0
     finally:
         conn.close()
+
+
+def list_allowlist() -> list[dict]:
+    """Return all allowlisted indicators, newest first."""
+    try:
+        conn = sqlite3.connect(config.DB_PATH)
+        try:
+            rows = conn.execute(
+                "SELECT value, ioc_type, added_at FROM allowlist ORDER BY added_at DESC, value"
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        log.debug("Allowlist query failed: %s", e)
+        return []
+    return [{"value": r[0], "type": r[1], "added_at": r[2]} for r in rows]

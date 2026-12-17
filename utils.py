@@ -12,6 +12,7 @@
 # =============================================================================
 
 import ipaddress
+import os
 import re
 from urllib.parse import urlparse
 
@@ -133,3 +134,15 @@ def is_whitelisted(value: str, ioc_type: str) -> bool:
             if value == wl or value.endswith("." + wl):
                 return True
     return False
+
+
+def is_admin() -> bool:
+    """Return True when the current process has administrator rights (Windows only)."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False

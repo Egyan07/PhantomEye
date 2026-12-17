@@ -17,6 +17,7 @@
 # =============================================================================
 
 import os
+import re
 import smtplib
 import sqlite3
 import ssl
@@ -26,6 +27,7 @@ from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
+import settings
 from config import (
     ADMIN_PC,
     ALERT_DEDUPE_HOURS,
@@ -38,6 +40,8 @@ from config import (
 )
 from database import is_allowlisted
 from logger import log
+
+_MACHINE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 def record_alert(
@@ -98,7 +102,7 @@ def record_alert(
     threading.Thread(target=_notify_desktop, args=(severity, alert_type, ioc_value), daemon=True).start()
 
     # --- Email ---
-    if EMAIL_ENABLED:
+    if settings.get_bool("email_enabled", EMAIL_ENABLED):
         try:
             _send_email(severity, alert_type, ioc_value, context, details, now)
         except Exception as e:
@@ -114,13 +118,17 @@ def record_alert(
 
 def _notify_desktop(severity: str, alert_type: str, ioc_value: str) -> None:
     """Send a msg.exe popup to ADMIN_PC. Failures are logged, never raised."""
-    if not ADMIN_PC:
+    admin_pc = str(settings.get_str("admin_pc", ADMIN_PC) or "").strip()
+    if not admin_pc:
+        return
+    if not _MACHINE_RE.match(admin_pc):
+        log.warning("Desktop alert skipped: invalid machine name in settings")
         return
     try:
         # Sanitize ioc_value: strip newlines/control chars that could break msg.exe
         safe_ioc = ioc_value.replace("\n", "").replace("\r", "").strip()[:120]
         short = f"PhantomEye [{severity}]: {alert_type} — {safe_ioc}"
-        subprocess.run(["msg", ADMIN_PC, short], capture_output=True, timeout=5)
+        subprocess.run(["msg", admin_pc, short], capture_output=True, timeout=5)
     except Exception as e:
         log.debug("msg.exe notification failed (non-critical): %s", e)
 
@@ -176,9 +184,14 @@ def _send_email(
         f"Details    : {details}\n"
         f"Time       : {timestamp}\n"
     )
+    email_from = settings.get_str("email_from", EMAIL_FROM)
+    email_to = settings.get_str("email_to", EMAIL_TO)
+    smtp_server = settings.get_str("email_smtp_server", EMAIL_SMTP_SERVER)
+    smtp_port = settings.get_int("email_smtp_port", EMAIL_SMTP_PORT)
+
     msg = MIMEMultipart()
-    msg["From"] = EMAIL_FROM
-    msg["To"] = EMAIL_TO
+    msg["From"] = email_from
+    msg["To"] = email_to
     msg["Subject"] = f"[PhantomEye {severity}] {alert_type}: {ioc_value}"
     msg.attach(MIMEText(body, "plain"))
 
@@ -187,9 +200,9 @@ def _send_email(
     # calling thread indefinitely (default has no timeout — OS TCP timeout
     # can be 2+ minutes, stalling the alert dispatch loop).
     ctx = ssl.create_default_context()
-    with smtplib.SMTP(EMAIL_SMTP_SERVER, EMAIL_SMTP_PORT, timeout=30) as s:
+    with smtplib.SMTP(smtp_server, smtp_port, timeout=30) as s:
         s.ehlo()
         s.starttls(context=ctx)
-        s.login(EMAIL_FROM, password)
-        s.sendmail(EMAIL_FROM, EMAIL_TO, msg.as_string())
+        s.login(email_from, password)
+        s.sendmail(email_from, email_to, msg.as_string())
     log.info("Email alert sent for: %s", ioc_value)

@@ -228,6 +228,8 @@ textarea.input.plain{font-family:var(--sans);font-size:12.5px}
 .match .m-sub{font-size:11px;color:var(--muted)}
 .match .m-right{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted)}
 .note-box{font-size:12px;color:var(--muted);background:var(--surface-2);border:1px solid var(--border);border-radius:7px;padding:10px 12px;margin-top:10px;line-height:1.5}
+.about-list{margin:0;padding-left:18px;color:var(--text-2);font-size:12.5px;line-height:1.8}
+.about-list li{margin-bottom:4px}
 .empty{padding:34px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;color:var(--muted)}
 .empty svg{color:var(--faint)}
 .empty .empty-title{font-size:13px;color:var(--text);font-weight:500}

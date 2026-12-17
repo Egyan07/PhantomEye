@@ -110,7 +110,7 @@ class TestInitDatabase:
             init_database()
         conn = sqlite3.connect(tmp_db)
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert {"allowlist", "scans", "activity"}.issubset(tables)
+        assert {"allowlist", "scans", "activity", "monitor_status", "settings"}.issubset(tables)
         conn.close()
 
     def test_migrates_old_alerts_table_with_status(self, tmp_db):

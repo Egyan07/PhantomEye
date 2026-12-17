@@ -4,11 +4,55 @@ All notable changes to PhantomEye are documented here.
 
 ## Unreleased
 
+### Security hardening
+
+- Added loopback `Host` header validation (`127.0.0.1`, `localhost`, `::1`) to block DNS-rebinding requests; other Host values return HTTP 403
+- Added a per-client mutation rate limit: 60 POST/DELETE requests per 10 seconds, then HTTP 429 with `Retry-After`
+- Request bodies over 2 MB now return HTTP 413 and close the connection; invalid `Content-Length` and chunked bodies return HTTP 400
+- Added `X-Frame-Options: DENY` to all responses and hardened static file handling against null bytes and path errors
+- Hardened subprocess and path handling: validate the desktop alert machine name before `msg.exe`, kill the Rust scanner on timeout, restrict feed file names to safe characters, and reject custom feed URLs with embedded credentials, whitespace, or control characters
+- Added `pip-audit` to CI and `requirements.txt`; no known vulnerabilities in current dev dependencies
+- Added `THREAT_MODEL.md`; updated `SECURITY.md`, `README.md`, and release notes
+- Added 9 security tests (280 total): Host header checks, 413 limit, invalid `Content-Length`, 429 rate limit, security headers and null-byte paths, feed name, machine name, custom URL, and Rust timeout behavior
+
+### Product polish
+
+- Added an About view with version, author, license, Python version, data paths, privacy summary, and links to the project, privacy policy, and security policy; `/api/version` now returns this metadata
+- Added `web/assets/favicon.ico` as an `.ico` favicon fallback alongside the existing SVG icon
+- Added `PRIVACY.md` and `RELEASE_NOTES.md`, and linked them from the README and About view
+- Improved empty states: contextual "No matching alerts" for filtered alerts, a lookup start prompt, and feed setup guidance
+- Refreshed README screenshots and added Settings and About screenshots
+
+### Reliability and recovery
+
+- Added SQLite schema versioning via `PRAGMA user_version` (schema v1); a database from a newer schema is rejected instead of being modified
+- Corrupt database files are moved to `<name>.corrupt-<timestamp>` and a fresh database is created automatically, so the app can start without losing the file
+- Added `--backup` (timestamped copy in `LOG_DIR\backups`) and `--restore <file>` (validates integrity and required tables, saves a safety copy first, then restores and migrates)
+- Extended `--check` with database integrity and schema version; added `--doctor` for Python, admin rights, writable data folder, record counts, firewall log, feeds, monitor heartbeat, scheduled tasks, Rust helper, email, and settings
+- Fixed `--check` crashing when a custom feed was stale (label lookup now covers custom feeds)
+- Added 16 tests (271 total): schema versioning, corrupt recovery, backup/restore, diagnostics, Windows CLI/task flows, and large firewall-log and feed parsing performance
+- Moved `is_admin()` to `utils.py` and reused it in the web app and doctor
+
+### Windows installer
+
+- Replaced the batch installers with an unsigned Inno Setup installer (`installer/PhantomEye.iss`): app files go to `C:\Program Files\PhantomEye`, data stays in `C:\SecurityLogs\PhantomEye`, with Desktop and Start Menu shortcuts, an Add/Remove Programs entry, a custom icon, and version metadata
+- The setup checks Python 3.10+ before installing, creates the three scheduled tasks for the current user, downloads feeds, and offers to launch the dashboard; the uninstaller stops and removes the tasks, then asks whether to keep the data folder
+- Added `build_installer.bat` and `assets/phantom_eye.ico`; the release workflow now builds the Rust helper and installer on Windows for `v*` tags and uploads the setup plus SHA256 checksums, and CI compiles the installer script
+
+### Settings and first-run setup
+
+- Added a SQLite `settings` table and a Settings tab for machine name, web port, monitor interval, email, firewall log, allowlist, and health status
+- Settings override `config.py` defaults; log folder and database path remain read-only so data files are not moved by accident
+- Added a first-run checklist on Overview for machine name, firewall log, feeds, live monitor, admin rights, and optional email
+- Monitor interval/enabled, desktop machine name, email settings, and firewall log path now apply from settings at runtime
+
 ### Live monitoring and Rust helper
 
+- Added a headless `--monitor` mode and an at-logon **PhantomEye Monitor** scheduled task, so live connection checks run without the browser and write alerts plus a heartbeat to SQLite
+- The dashboard reads the shared heartbeat and shows **Monitor running / stopped** with the last check time; the web server keeps a fallback monitor when the logon task is absent
 - Added a background live connection monitor that checks active TCP connections every 10 seconds while the web app runs, respects the allowlist and 24h dedupe, and records alerts even when the page is closed
 - Added an optional unsigned Rust firewall-log scanner helper (`native/logscan`); Python keeps the UI, database, workflow, and fallback scanner
-- `build_native.bat` builds the Rust helper locally; `Install_PhantomEye.bat` copies it when present and stays unsigned
+- `build_native.bat` builds the Rust helper locally; the installer copies it when present and stays unsigned
 
 ### Alert triage and persistence
 

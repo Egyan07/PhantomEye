@@ -24,8 +24,12 @@
 #     (no args) | --gui | --web : launch the local web dashboard
 #     --update-feeds            : download and refresh all threat feeds
 #     --scan                    : headless firewall + DNS scan (scheduled task)
+#     --monitor                 : headless live connection monitor (logon task)
 #     --lookup <ioc>            : check one IP, domain, or URL
 #     --check                   : config, database, and feed health check
+#     --doctor                  : detailed diagnostics (Python, admin, DB, feeds, monitor, tasks)
+#     --backup                  : back up the database to LOG_DIR\backups
+#     --restore <file>          : restore the database from a backup file
 #     --version                 : print version
 #
 #   The web dashboard is served by webapp.py on 127.0.0.1 using only the
@@ -70,10 +74,18 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     group.add_argument("--update-feeds", action="store_true", help="Download / refresh all threat feeds")
     group.add_argument("--scan", action="store_true", help="Run firewall + DNS scan (headless, for scheduled task)")
     group.add_argument(
+        "--monitor", action="store_true", help="Run the live connection monitor (headless, for logon task)"
+    )
+    group.add_argument(
         "--lookup", metavar="IP_OR_DOMAIN", help="Check a single IP or domain against the threat database"
     )
     group.add_argument("--version", action="store_true", help="Print version and exit")
     group.add_argument("--check", action="store_true", help="Validate config, DB connectivity, and feed health")
+    group.add_argument(
+        "--doctor", action="store_true", help="Run detailed diagnostics (Python, admin, DB, feeds, monitor, tasks)"
+    )
+    group.add_argument("--backup", action="store_true", help="Back up the database to LOG_DIR\\backups")
+    group.add_argument("--restore", metavar="BACKUP_FILE", help="Restore the database from a backup file")
     return parser
 
 
@@ -96,8 +108,24 @@ def main() -> None:
         _run_check()
         return
 
+    if args.doctor:
+        _run_diagnostics(detailed=True)
+        return
+
+    if args.backup:
+        _run_backup()
+        return
+
+    if args.restore:
+        _run_restore(args.restore)
+        return
+
     if args.gui or args.web:
         _launch_web()
+        return
+
+    if args.monitor:
+        _run_monitor()
         return
 
     # All other modes need the DB
@@ -123,19 +151,57 @@ def main() -> None:
         print(format_lookup_result(result))
 
 
+def _scheduled_task_exists(task_name: str) -> bool:
+    """Return True if the Windows scheduled task exists."""
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["schtasks", "/Query", "/TN", task_name],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
 def _run_check() -> None:
+    """Validate config, DB connectivity, and feed health."""
+    _run_diagnostics(detailed=False)
+
+
+def _run_diagnostics(detailed: bool = False) -> None:
     """
-    Validate config, DB connectivity, and feed health.
-    Exits with code 0 (all OK) or 1 (issues found).
+    Run health checks. Exits with code 0 (all OK) or 1 (issues found).
+    Detailed mode adds Python, admin, DB records, monitor, tasks, helper, and
+    email checks.
     """
     import os
+    import platform
+    import sqlite3
 
-    from config import DB_PATH, FEEDS_DIR, FIREWALL_LOG, LOG_DIR, THREAT_FEEDS
-    from feeds import check_stale_feeds
+    import settings
+    from config import DB_PATH, FEEDS_DIR, LOG_DIR, THREAT_FEEDS
+    from custom_feeds import load_custom_feeds
+    from database import database_integrity, get_schema_version
+    from feeds import check_stale_feeds, feeds_loaded, get_last_feed_time
+    from utils import is_admin
 
     issues = []
-    print("PhantomEye Health Check")
+    print("PhantomEye Doctor" if detailed else "PhantomEye Health Check")
     print("=" * 40)
+
+    if detailed:
+        py_ok = sys.version_info >= (3, 10)
+        print(f"  [{'OK' if py_ok else 'FAIL'}] Python {platform.python_version()}")
+        if not py_ok:
+            issues.append("Python 3.10+ required")
+        admin = is_admin()
+        print(f"  [{'OK' if admin else 'WARN'}] Administrator rights: {'yes' if admin else 'no'}")
+        if not admin:
+            issues.append("Not running as administrator")
 
     # Config paths
     for label, path in [("LOG_DIR", LOG_DIR), ("FEEDS_DIR", FEEDS_DIR)]:
@@ -145,37 +211,117 @@ def _run_check() -> None:
             print(f"  [WARN] {label} not found: {path}")
             issues.append(f"{label} missing")
 
-    if os.path.exists(FIREWALL_LOG):
-        print(f"  [OK] Firewall log: {FIREWALL_LOG}")
-    else:
-        print(f"  [WARN] Firewall log not found: {FIREWALL_LOG}")
-        print("         Enable logging in Windows Defender Firewall → Advanced Settings")
-        issues.append("Firewall log missing")
+    if detailed and os.path.isdir(LOG_DIR):
+        try:
+            probe = os.path.join(LOG_DIR, ".phantomeye_write_test")
+            with open(probe, "w", encoding="utf-8") as f:
+                f.write("ok")
+            os.remove(probe)
+            print("  [OK] Data folder writable")
+        except OSError as e:
+            print(f"  [FAIL] Data folder not writable: {e}")
+            issues.append("Data folder not writable")
 
-    # DB connectivity
+    # DB connectivity, integrity, and schema version
+    db_ok = False
     try:
         init_database()
-        print(f"  [OK] Database: {DB_PATH}")
+        integrity = database_integrity(DB_PATH)
+        if integrity != "ok":
+            print(f"  [FAIL] Database integrity: {integrity}")
+            issues.append("Database integrity check failed")
+        else:
+            db_ok = True
+            schema = get_schema_version(DB_PATH)
+            print(f"  [OK] Database: {DB_PATH} (schema v{schema}, integrity ok)")
     except Exception as e:
         print(f"  [FAIL] Database error: {e}")
         issues.append(f"DB error: {e}")
 
+    if detailed and db_ok:
+        try:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                counts = {
+                    table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                    for table in ("iocs", "alerts", "allowlist", "scans")
+                }
+            finally:
+                conn.close()
+            print(
+                f"  [OK] Records: {counts['iocs']:,} IOCs, {counts['alerts']:,} alerts, "
+                f"{counts['allowlist']:,} allowlisted, {counts['scans']:,} scans"
+            )
+        except sqlite3.Error as e:
+            print(f"  [WARN] Could not read record counts: {e}")
+            issues.append("Record count failed")
+
+    eff = settings.effective()
+    firewall_log = eff["firewall_log"]
+    if os.path.exists(firewall_log):
+        print(f"  [OK] Firewall log: {firewall_log}")
+    else:
+        print(f"  [WARN] Firewall log not found: {firewall_log}")
+        print("         Enable logging in Windows Defender Firewall → Advanced Settings")
+        issues.append("Firewall log missing")
+
     # Feed health
     load_ioc_cache()
     stale = check_stale_feeds()
+    all_feeds = {**THREAT_FEEDS, **load_custom_feeds()}
     if stale:
         print(f"  [WARN] {len(stale)} feed(s) failed or never downloaded:")
         for f in stale:
-            print(f"         - {THREAT_FEEDS[f]['label']}")
+            print(f"         - {all_feeds.get(f, {}).get('label', f)}")
         issues.append(f"{len(stale)} stale feeds")
     else:
-        print(f"  [OK] All {len(THREAT_FEEDS)} feeds are up-to-date")
-
-    from feeds import feeds_loaded, get_last_feed_time
+        print(f"  [OK] All {len(all_feeds)} feeds are up-to-date")
 
     total = feeds_loaded()
     print(f"  [OK] IOCs in database: {total:,}")
     print(f"  [OK] Last feed update: {get_last_feed_time()}")
+
+    if detailed:
+        from monitor import get_monitor_status, monitor_interval
+
+        status = get_monitor_status()
+        if status and status.get("running"):
+            print(
+                f"  [OK] Live monitor: running, last check {status.get('scanned_at')} "
+                f"({status.get('count', 0)} connections, {status.get('threats', 0)} threats)"
+            )
+        else:
+            print(f"  [WARN] Live monitor: not running (interval {monitor_interval()}s)")
+            issues.append("Live monitor not running")
+
+        if os.name == "nt":
+            for task in ("PhantomEye Feed Update", "PhantomEye Morning Scan", "PhantomEye Monitor"):
+                if _scheduled_task_exists(task):
+                    print(f"  [OK] Scheduled task: {task}")
+                else:
+                    print(f"  [WARN] Scheduled task missing: {task}")
+                    issues.append(f"Task missing: {task}")
+        else:
+            print("  [SKIP] Scheduled tasks: Windows only")
+
+        helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phantom_logscan.exe")
+        if os.path.exists(helper):
+            print(f"  [OK] Rust log scanner: {helper}")
+        else:
+            print("  [INFO] Rust log scanner: not found (Python fallback)")
+
+        if eff["email_enabled"]:
+            if os.environ.get("PHANTOMEYE_EMAIL_PASSWORD"):
+                print("  [OK] Email alerts: enabled, password set")
+            else:
+                print("  [WARN] Email alerts: enabled but PHANTOMEYE_EMAIL_PASSWORD is not set")
+                issues.append("Email password missing")
+        else:
+            print("  [INFO] Email alerts: disabled (optional)")
+        print(
+            f"  [INFO] Settings: machine={eff['admin_pc']}, web port={eff['web_port']}, "
+            f"monitor interval={eff['connection_monitor_seconds']}s"
+        )
 
     print("=" * 40)
     if issues:
@@ -183,9 +329,66 @@ def _run_check() -> None:
         for i in issues:
             print(f"  - {i}")
         sys.exit(1)
-    else:
-        print("All checks passed.")
-        sys.exit(0)
+    print("All checks passed.")
+    sys.exit(0)
+
+
+def _run_backup() -> None:
+    """Write a timestamped database backup to LOG_DIR/backups."""
+    from database import backup_database
+
+    init_database()
+    try:
+        path = backup_database()
+    except Exception as e:
+        print(f"Backup failed: {e}")
+        sys.exit(1)
+    print(f"Backup saved: {path}")
+
+
+def _run_restore(source: str) -> None:
+    """Restore the database from a backup file, keeping a safety copy first."""
+    from database import restore_database
+
+    try:
+        safety = restore_database(source)
+    except Exception as e:
+        print(f"Restore failed: {e}")
+        sys.exit(1)
+    print(f"Database restored from: {source}")
+    if safety:
+        print(f"Previous database saved: {safety}")
+
+
+def _run_monitor() -> None:
+    """Run the live connection monitor until stopped (logon task / manual)."""
+    import time
+
+    from monitor import (
+        monitor_enabled,
+        monitor_interval,
+        record_monitor_activity,
+        start_background_monitor,
+        stop_background_monitor,
+    )
+
+    init_database()
+    load_ioc_cache()
+    log.info("Mode: --monitor")
+    if not monitor_enabled():
+        print("Connection monitor is disabled in settings. Enable it or run --gui.")
+        return
+    if not start_background_monitor(None, record_monitor_activity):
+        print("Connection monitor is already running in this process.")
+        return
+    print(f"Connection monitor running every {monitor_interval()}s. Press Ctrl+C to stop.")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_background_monitor()
 
 
 def _launch_web() -> None:

@@ -7,6 +7,7 @@
 # =============================================================================
 
 import os
+import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
@@ -28,9 +29,21 @@ def mock_env(tmp_path):
     ):
         os.makedirs(str(tmp_path / "logs"), exist_ok=True)
         os.makedirs(str(tmp_path / "feeds"), exist_ok=True)
+        conn = sqlite3.connect(str(tmp_path / "phantom_eye.db"))
+        try:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS monitor_status "
+                "(id INTEGER PRIMARY KEY, timestamp TEXT, connections INTEGER, threats INTEGER, "
+                "pid INTEGER, interval_seconds INTEGER)"
+            )
+            conn.commit()
+        finally:
+            conn.close()
         yield
+        monitor._monitor_state.update({"running": False, "timestamp": None, "count": 0, "threats": 0})
 
 
+import config
 import monitor
 from monitor import _parse_netstat, check_connections, get_active_connections, scan_now
 
@@ -191,6 +204,45 @@ class TestCheckConnections:
             assert state["timestamp"]
         finally:
             monitor._monitor_state.update({"running": False, "timestamp": None, "count": 0, "threats": 0})
+
+    def test_scan_now_persists_and_reads_heartbeat(self):
+        connections = [{"remote_ip": "8.8.8.8", "remote_port": "443", "state": "ESTABLISHED"}]
+        with (
+            patch("monitor.get_active_connections", return_value=connections),
+            patch("monitor.check_connections", return_value=[]),
+        ):
+            scan_now(interval=10)
+        status = monitor.get_monitor_status()
+        assert status["running"] is True
+        assert status["count"] == 1
+        assert status["threats"] == 0
+        assert status["scanned_at"]
+
+    def test_stale_heartbeat_is_not_running(self):
+        conn = sqlite3.connect(str(config.DB_PATH))
+        try:
+            conn.execute("INSERT OR REPLACE INTO monitor_status VALUES (1, '2000-01-01 00:00:00', 2, 0, 99999, 10)")
+            conn.commit()
+        finally:
+            conn.close()
+        status = monitor.get_monitor_status()
+        assert status["running"] is False
+        assert monitor.external_monitor_active() is False
+
+    def test_external_monitor_detected_by_pid(self):
+        from datetime import datetime
+
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        conn = sqlite3.connect(str(config.DB_PATH))
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO monitor_status VALUES (1, ?, 1, 0, ?, 10)",
+                (now, os.getpid() + 1),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        assert monitor.external_monitor_active() is True
 
     def test_skips_allowlisted_ip(self):
         connections = [
